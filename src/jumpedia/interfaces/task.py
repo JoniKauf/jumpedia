@@ -1,3 +1,5 @@
+import typing as t
+
 import discord
 from discord import app_commands
 
@@ -285,6 +287,87 @@ class TaskInterface(
             t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} were created successfully!",
         )
 
+    @bulk_group.command(name="give")
+    @with_context()
+    async def bulk_give(
+        self,
+        ctx: CommandContext,
+        task_name_or_alias_file: discord.Attachment,
+        user_field_mapping_dsl_file: discord.Attachment | None = None,
+        user: discord.User | None = None,
+        list_name_file: discord.Attachment | None = None,
+    ) -> None:
+        task_syns = await bindings.bulk.column(
+            "task_name_or_alias_file", task_name_or_alias_file, FieldSlotStr
+        )
+        lines = bindings.bulk.rows(
+            task_syns,
+            await bindings.bulk.optional_column(
+                "user_field_mapping_dsl_file",
+                user_field_mapping_dsl_file,
+                bindings.mapping.field_mapping,
+                bindings.mapping.field_mapping(None),
+                task_syns,
+            ),
+            await _list_name_column(list_name_file, task_syns),
+        )
+
+        prepared, member = ctx.services.member_task_prepare.bulk_give_to_user(
+            user_ref.user_ref(user), lines
+        )
+
+        message = await messages.bulk_confirmation(
+            ctx.interaction,
+            t"Are you sure you want to give {F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
+        )
+
+        if message is None:
+            return
+
+        ctx.services.member_task.bulk_give_to_user(prepared)
+
+        await messages.bulk_success(
+            message,
+            t"{F.format(Concept.TASK, plural=True)} Given",
+            t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} have been given to the {F.full_mention(member)} successfully!",
+        )
+
+    @bulk_group.command(name="take")
+    @with_context()
+    async def bulk_take(
+        self,
+        ctx: CommandContext,
+        task_name_or_alias_file: discord.Attachment,
+        user: discord.User | None = None,
+        list_name_file: discord.Attachment | None = None,
+    ) -> None:
+        task_syns = await bindings.bulk.column(
+            "task_name_or_alias_file", task_name_or_alias_file, FieldSlotStr
+        )
+        lines = bindings.bulk.rows(
+            task_syns, await _list_name_column(list_name_file, task_syns)
+        )
+
+        prepared, member = ctx.services.member_task_prepare.bulk_take_from_user(
+            user_ref.user_ref(user), lines
+        )
+
+        message = await messages.bulk_confirmation(
+            ctx.interaction,
+            t"Are you sure you want to take {F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
+        )
+
+        if message is None:
+            return
+
+        ctx.services.member_task.bulk_take_from_user(prepared)
+
+        await messages.bulk_success(
+            message,
+            t"{F.format(Concept.TASK, plural=True)} Taken",
+            t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} have been taken from the {F.full_mention(member)} successfully!",
+        )
+
 
 class TasksInterface(
     BaseInterface, group_name=cogs.cog_concept_to_group_name(Concept.TASK, plural=True)
@@ -378,3 +461,14 @@ class TasksInterface(
                 for attr, fields in summaries.items()
             },
         )
+
+
+async def _list_name_column(
+    list_name_file: discord.Attachment | None,
+    like: bindings.bulk.Column[t.Any],
+) -> bindings.bulk.Column[ListNameStr | DEFAULT]:
+    """Like the optional list_name option, the selected or default list without it."""
+
+    return await bindings.bulk.optional_column(
+        "list_name_file", list_name_file, ListNameStr, DEFAULT, like
+    )

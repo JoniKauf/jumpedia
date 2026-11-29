@@ -8,16 +8,28 @@ from jumpedia.domain.entities.member import MemberEntity
 from jumpedia.domain.entities.member_task import MemberTaskEntity
 from jumpedia.domain.entities.task import TaskEntity
 from jumpedia.domain.enums.attribute import AttributeKind, AttributeType
+from jumpedia.domain.enums.concept import Concept
 from jumpedia.domain.enums.edit_mode import FieldMappingEditMode
-from jumpedia.domain.errors.business import MemberAlreadyHasTask, MemberDoesNotHaveTask
+from jumpedia.domain.errors.business import (
+    MemberAlreadyHasTask,
+    MemberDoesNotHaveTask,
+    NotFoundBySyn,
+)
 from jumpedia.domain.sentinels.default import DEFAULT
 from jumpedia.domain.typing.attribute import (
     AnyAttributeTypeT,
+    AttributeID,
     SlotTypeT,
     TaskAttributeTypeT,
+    UserAttributeTypeT,
 )
+from jumpedia.domain.typing.collection_entry import FrozenCollectionT
 from jumpedia.domain.typing.community import CommunityID
-from jumpedia.domain.typing.field_mapping import RawFieldMappingT
+from jumpedia.domain.typing.field_mapping import (
+    FrozenFieldMappingEntityToStrings,
+    RawFieldMappingT,
+)
+from jumpedia.domain.typing.list import ListID
 from jumpedia.domain.typing.task import TaskID
 from jumpedia.domain.value_objects.attribute import AttributeSynStr
 from jumpedia.domain.value_objects.field_slot import FieldSlotStr
@@ -33,13 +45,20 @@ from jumpedia.repositories.dtos.member_task import MemberTaskInsert
 
 lazy from jumpedia.repositories.member_field_slot import MemberFieldSlotRepository
 lazy from jumpedia.repositories.member_task import MemberTaskRepository
-from jumpedia.services.dtos.member_task import MemberTaskInfo
+lazy from jumpedia.repositories.task import TaskRepository
+from jumpedia.services.dtos.bulk import BulkLine
+from jumpedia.services.dtos.member_task import (
+    MemberTaskInfo,
+    PreparedBulkGiveTasks,
+    PreparedBulkTakeTasks,
+)
 from jumpedia.services.dtos.user import UserRef
 
 lazy from jumpedia.services.internal.field_mapping import (
     FieldMappingBuildService,
     FieldMappingService,
 )
+lazy from jumpedia.services.list import ListAccessService, ListCacheT
 lazy from jumpedia.services.member import MemberAccessService
 lazy from jumpedia.services.task import TaskAccessService
 
@@ -219,6 +238,196 @@ class MemberTaskService:
 
         return target_member, task
 
+    # --- Bulk --- #
+    # Writes what MemberTaskPrepareService verified, in a few batched calls.
+
+    def bulk_give_to_user(self, prepared: PreparedBulkGiveTasks) -> None:
+        member_tasks = self._member_task_repository.create_many(
+            MemberTaskInsert(
+                prepared.member_id, task.list_id, task.task_id, prepared.given_by_id
+            )
+            for task, _ in prepared.tasks
+        )
+        inserts: list[MemberFieldSlotInsert] = []
+
+        for member_task, (_, ufm) in zip(member_tasks, prepared.tasks, strict=True):
+            for attr, field in ufm.items():
+                for i, slot in enumerate(field):
+                    inserts.append(
+                        MemberFieldSlotInsert(
+                            member_task.member_task_id,
+                            attr.attribute_id,
+                            Index(i),
+                            slot,
+                        )
+                    )
+
+        if inserts:
+            self._member_field_slot_repository.create_many(inserts)
+
+    def bulk_take_from_user(self, prepared: PreparedBulkTakeTasks) -> None:
+        self._member_task_repository.delete_many(prepared.member_task_ids)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class MemberTaskPrepareService:
+    _attribute_repository: AttributeRepository
+    _collection_entry_repository: CollectionEntryRepository
+    _member_task_repository: MemberTaskRepository
+    _task_repository: TaskRepository
+
+    _field_mapping_build_service: FieldMappingBuildService
+    _list_access_service: ListAccessService
+    _member_access_service: MemberAccessService
+
+    # --- Bulk --- #
+    # Every line is verified before the confirmation, so it is never asked for files
+    # that would fail. Each line is verified against the result of the lines before
+    # it. Every line names its own list, and each list is loaded once.
+    # MemberTaskService writes the result once confirmed.
+
+    def bulk_give_to_user(
+        self,
+        target_user: UserRef | DEFAULT,
+        lines: t.Sequence[
+            BulkLine[tuple[FieldSlotStr, RawFieldMappingT, ListNameStr | DEFAULT]]
+        ],
+    ) -> tuple[PreparedBulkGiveTasks, MemberEntity]:
+        target_member, actor_member = self._get_target_member(target_user)
+
+        ATTRIBUTE_TYPES: t.Final = AttributeType.USER.as_set()
+        ATTRIBUTE_KINDS: t.Final = AttributeKind.NONE_KINDED
+
+        lists: ListCacheT = {}
+        # Per list: its tasks and its user attributes
+        syn_to_task: dict[ListID, t.Mapping[FieldSlotStr, TaskEntity]] = {}
+        syn_to_attr: dict[
+            ListID, t.Mapping[AttributeSynStr, AttributeEntity[UserAttributeTypeT]]
+        ] = {}
+        attr_id_to_collection: dict[
+            ListID, t.Mapping[AttributeID, FrozenCollectionT]
+        ] = {}
+        owned_task_ids: set[TaskID] = set()
+
+        verified: list[
+            tuple[TaskEntity, FrozenFieldMappingEntityToStrings[AnyAttributeTypeT]]
+        ] = []
+
+        for line in lines:
+            with line.blame():
+                task_syn, user_field_mapping, list_name = line.value
+
+                _, _, lst = self._list_access_service.get_convenient_cached(
+                    lists, list_name
+                )
+
+                if lst.list_id not in syn_to_task:
+                    syn_to_task[lst.list_id] = (
+                        self._task_repository.get_syn_to_task_by_list_id(lst.list_id)
+                    )
+                    syn_to_attr[lst.list_id] = (
+                        self._attribute_repository.get_syn_to_attribute_by_list_id(
+                            lst.list_id, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
+                        )
+                    )
+                    attr_id_to_collection[lst.list_id] = (
+                        self._collection_entry_repository.get_grouped_collections_by_list_id(
+                            lst.list_id, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
+                        )
+                    )
+                    owned_task_ids.update(
+                        task.task_id
+                        for task in self._member_task_repository.get_member_tasks_and_tasks_by_list_id_and_member_id(
+                            lst.list_id, target_member.member_id
+                        ).values()
+                    )
+
+                task = _get_by_syn_or_raise(syn_to_task[lst.list_id], task_syn)
+
+                if task.task_id in owned_task_ids:
+                    raise MemberAlreadyHasTask(target_member, task)
+
+                owned_task_ids.add(task.task_id)
+
+                ufm = self._field_mapping_build_service.build_raw(
+                    user_field_mapping,
+                    syn_to_attr[lst.list_id],
+                    attr_id_to_collection[lst.list_id],
+                )
+
+                verified.append((task, ufm))
+
+        return (
+            PreparedBulkGiveTasks(
+                target_member.member_id, actor_member.member_id, tuple(verified)
+            ),
+            target_member,
+        )
+
+    def bulk_take_from_user(
+        self,
+        target_user: UserRef | DEFAULT,
+        lines: t.Sequence[BulkLine[tuple[FieldSlotStr, ListNameStr | DEFAULT]]],
+    ) -> tuple[PreparedBulkTakeTasks, MemberEntity]:
+        target_member, _ = self._get_target_member(target_user)
+
+        lists: ListCacheT = {}
+        # Per list: its tasks
+        syn_to_task: dict[ListID, t.Mapping[FieldSlotStr, TaskEntity]] = {}
+        task_id_to_member_task: dict[TaskID, MemberTaskEntity] = {}
+
+        to_delete: list[MemberTaskEntity] = []
+
+        for line in lines:
+            with line.blame():
+                task_syn, list_name = line.value
+
+                _, _, lst = self._list_access_service.get_convenient_cached(
+                    lists, list_name
+                )
+
+                if lst.list_id not in syn_to_task:
+                    syn_to_task[lst.list_id] = (
+                        self._task_repository.get_syn_to_task_by_list_id(lst.list_id)
+                    )
+                    task_id_to_member_task.update(
+                        (task.task_id, member_task)
+                        for member_task, task in self._member_task_repository.get_member_tasks_and_tasks_by_list_id_and_member_id(
+                            lst.list_id, target_member.member_id
+                        ).items()
+                    )
+
+                task = _get_by_syn_or_raise(syn_to_task[lst.list_id], task_syn)
+
+                # Popped, so a task on a later line counts as already taken
+                member_task = task_id_to_member_task.pop(task.task_id, None)
+
+                if member_task is None:
+                    raise MemberDoesNotHaveTask(target_member)
+
+                to_delete.append(member_task)
+
+        return (
+            PreparedBulkTakeTasks(
+                tuple(member_task.member_task_id for member_task in to_delete)
+            ),
+            target_member,
+        )
+
+    def _get_target_member(
+        self, target_user: UserRef | DEFAULT
+    ) -> tuple[MemberEntity, MemberEntity]:
+        """The member the files are for, and the member using the command."""
+
+        _, actor_member = self._member_access_service.get_convenient(DEFAULT)
+
+        return (
+            self._member_access_service.get_target_member_if_actor_member_is_permitted_to_act_for_others(
+                actor_member, target_user
+            ),
+            actor_member,
+        )
+
 
 @dataclass(frozen=True, slots=True, eq=False)
 class MemberTaskQueryService:
@@ -309,3 +518,14 @@ class MemberTaskAccessService:
                 target_user, community.community_id, task.task_id
             )
         )
+
+
+def _get_by_syn_or_raise(
+    syn_to_task: t.Mapping[FieldSlotStr, TaskEntity], syn: FieldSlotStr
+) -> TaskEntity:
+    task = syn_to_task.get(syn)
+
+    if task is None:
+        raise NotFoundBySyn(Concept.TASK, syn)
+
+    return task

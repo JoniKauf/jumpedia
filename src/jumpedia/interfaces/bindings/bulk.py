@@ -31,6 +31,28 @@ async def column[T](
     return _column(option_name, (await attachment.text(file)).splitlines(), read_line)
 
 
+async def optional_column[T, D](
+    option_name: str,
+    file: discord.Attachment | None,
+    read_line: t.Callable[[str], T],
+    default: D,
+    like: Column[t.Any],
+) -> Column[T | D]:
+    """For an optional option: a left out file, an empty line or a missing line at the
+    end means the default, like a left out option. More lines than `like` still fail.
+    """
+
+    if file is None:
+        return Column("", (), (default,) * len(like.values))
+
+    lines = (await attachment.text(file)).splitlines()
+    lines += [""] * (len(like.values) - len(lines))
+
+    return _column(
+        option_name, lines, lambda line: read_line(line) if line else default
+    )
+
+
 def _column[T](
     option_name: str, lines: t.Sequence[str], read_line: t.Callable[[str], T]
 ) -> Column[T]:
@@ -69,10 +91,10 @@ def rows[A, B, C, D](
 def rows(*columns: Column[t.Any]) -> tuple[BulkLine[t.Any], ...]:
     """Line n of every file becomes one line. The first file names the line in errors."""
 
-    if len({len(c.values) for c in columns}) > 1:
-        raise FileLineCountsDiffer(
-            tuple((c.option_name, len(c.values)) for c in columns)
-        )
+    files = tuple(c for c in columns if c.option_name)
+
+    if len({len(c.values) for c in files}) > 1:
+        raise FileLineCountsDiffer(tuple((c.option_name, len(c.values)) for c in files))
 
     first = columns[0]
 

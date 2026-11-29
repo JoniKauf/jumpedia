@@ -14,7 +14,11 @@ from jumpedia.services.community import (
 )
 from jumpedia.services.list import ListPrepareService, ListQueryService, ListService
 from jumpedia.services.member import MemberQueryService, MemberService
-from jumpedia.services.member_task import MemberTaskQueryService, MemberTaskService
+from jumpedia.services.member_task import (
+    MemberTaskPrepareService,
+    MemberTaskQueryService,
+    MemberTaskService,
+)
 from jumpedia.services.server import ServerService
 from jumpedia.services.task import TaskPrepareService, TaskQueryService, TaskService
 from jumpedia.services.user import UserService
@@ -34,6 +38,7 @@ class PublicServices:
     member: MemberService
     member_query: MemberQueryService
     member_task: MemberTaskService
+    member_task_prepare: MemberTaskPrepareService
     member_task_query: MemberTaskQueryService
     server: ServerService
     task: TaskService

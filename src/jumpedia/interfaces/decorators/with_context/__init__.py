@@ -80,6 +80,7 @@ from jumpedia.services.member import (
 )
 from jumpedia.services.member_task import (
     MemberTaskAccessService,
+    MemberTaskPrepareService,
     MemberTaskQueryService,
     MemberTaskService,
 )
@@ -264,6 +265,15 @@ def _create_public_services_object(
         member_access_service,
         task_access_service,
     )
+    member_task_prepare_service = MemberTaskPrepareService(
+        attribute_repository,
+        collection_entry_repository,
+        member_task_repository,
+        task_repository,
+        field_mapping_build_service,
+        list_access_service,
+        member_access_service,
+    )
     member_task_query_service = MemberTaskQueryService(field_mapping_service)
     server_service = ServerService(
         ctx,
@@ -312,6 +322,7 @@ def _create_public_services_object(
         member=member_service,
         member_query=member_query_service,
         member_task=member_task_service,
+        member_task_prepare=member_task_prepare_service,
         member_task_query=member_task_query_service,
         server=server_service,
         task=task_service,
