@@ -12,6 +12,7 @@ from jumpedia.domain.typing.user import UserID
 from jumpedia.domain.value_objects.field_slot import FieldSlotStr
 from jumpedia.domain.value_objects.list import ListNameStr
 from jumpedia.domain.value_objects.user import UserNameStr
+from jumpedia.infrastructure.utils import expr
 from jumpedia.interfaces import bindings
 from jumpedia.interfaces.base import BaseInterface
 from jumpedia.interfaces.bindings import user_ref
@@ -255,16 +256,14 @@ class TaskInterface(
         field_mapping_dsl_file: discord.Attachment,
     ) -> None:
         lines = bindings.bulk.rows(
-            await bindings.bulk.column("task_name_file", task_name_file, FieldSlotStr),
-            await bindings.bulk.column("list_name_file", list_name_file, ListNameStr),
+            await bindings.bulk.column(*expr.expr_eval(t"{task_name_file}"), FieldSlotStr),
+            await bindings.bulk.column(*expr.expr_eval(t"{list_name_file}"), ListNameStr),
             await bindings.bulk.column(
-                "aliases_dsl_sequence_file",
-                aliases_dsl_sequence_file,
+                *expr.expr_eval(t"{aliases_dsl_sequence_file}"),
                 bindings.sequence.task_aliases,
             ),
             await bindings.bulk.column(
-                "field_mapping_dsl_file",
-                field_mapping_dsl_file,
+                *expr.expr_eval(t"{field_mapping_dsl_file}"),
                 bindings.mapping.field_mapping,
             ),
         )
@@ -298,13 +297,12 @@ class TaskInterface(
         list_name_file: discord.Attachment | None = None,
     ) -> None:
         task_syns = await bindings.bulk.column(
-            "task_name_or_alias_file", task_name_or_alias_file, FieldSlotStr
+            *expr.expr_eval(t"{task_name_or_alias_file}"), FieldSlotStr
         )
         lines = bindings.bulk.rows(
             task_syns,
             await bindings.bulk.optional_column(
-                "user_field_mapping_dsl_file",
-                user_field_mapping_dsl_file,
+                *expr.expr_eval(t"{user_field_mapping_dsl_file}"),
                 bindings.mapping.field_mapping,
                 bindings.mapping.field_mapping(None),
                 task_syns,
@@ -342,7 +340,7 @@ class TaskInterface(
         list_name_file: discord.Attachment | None = None,
     ) -> None:
         task_syns = await bindings.bulk.column(
-            "task_name_or_alias_file", task_name_or_alias_file, FieldSlotStr
+            *expr.expr_eval(t"{task_name_or_alias_file}"), FieldSlotStr
         )
         lines = bindings.bulk.rows(
             task_syns, await _list_name_column(list_name_file, task_syns)

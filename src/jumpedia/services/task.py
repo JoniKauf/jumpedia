@@ -348,7 +348,8 @@ class TaskService:
                         )
                     )
 
-        self._task_repository.create_many_aliases(alias_inserts)
+        if alias_inserts:
+            self._task_repository.create_many_aliases(alias_inserts)
 
         if slot_inserts:
             self._field_slot_repository.create_many(slot_inserts)
