@@ -28,6 +28,7 @@ class TaskInterface(
     BaseInterface, group_name=cogs.cog_concept_to_group_name(Concept.TASK, plural=False)
 ):
     edit_group = groups.create_edit_group()
+    bulk_group = groups.create_bulk_group()
 
     @app_commands.command()
     @with_context()
@@ -234,6 +235,54 @@ class TaskInterface(
             ctx.interaction,
             t"Given {F.format(Concept.TASK)} Updated",
             t"The {F.full_mention(task)} the {F.full_mention(member)} had already given themselves was updated successfully!",
+        )
+
+    # --- Bulk --- #
+    # Every file stands for one option of the normal command and is read line by line
+    # exactly like it. Line n of every file belongs to the same task. Lines are verified
+    # before the confirmation, and nothing is saved if any line fails.
+
+    @bulk_group.command(name="create")
+    @with_context()
+    async def bulk_create(
+        self,
+        ctx: CommandContext,
+        task_name_file: discord.Attachment,
+        list_name_file: discord.Attachment,
+        aliases_dsl_sequence_file: discord.Attachment,
+        field_mapping_dsl_file: discord.Attachment,
+    ) -> None:
+        lines = bindings.bulk.rows(
+            await bindings.bulk.column("task_name_file", task_name_file, FieldSlotStr),
+            await bindings.bulk.column("list_name_file", list_name_file, ListNameStr),
+            await bindings.bulk.column(
+                "aliases_dsl_sequence_file",
+                aliases_dsl_sequence_file,
+                bindings.sequence.task_aliases,
+            ),
+            await bindings.bulk.column(
+                "field_mapping_dsl_file",
+                field_mapping_dsl_file,
+                bindings.mapping.field_mapping,
+            ),
+        )
+
+        prepared = ctx.services.task_prepare.bulk_create(lines)
+
+        message = await messages.bulk_confirmation(
+            ctx.interaction,
+            t"Are you sure you want to create {F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
+        )
+
+        if message is None:
+            return
+
+        ctx.services.task.bulk_create(prepared)
+
+        await messages.bulk_success(
+            message,
+            t"{F.format(Concept.TASK, plural=True)} Created",
+            t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} were created successfully!",
         )
 
 

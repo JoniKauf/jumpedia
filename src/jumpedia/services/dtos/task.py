@@ -6,12 +6,28 @@ from jumpedia.domain.typing.field_mapping import (
     FrozenFieldMappingEntityToSlotTypeT,
     FrozenFieldMappingEntityToStrings,
 )
+from jumpedia.domain.typing.list import ListID
 from jumpedia.domain.typing.task import TaskID
+from jumpedia.domain.value_objects.field_slot import FieldSlotStr
 
 
 @dataclass(frozen=True, slots=True)
 class PreparedDeleteTask:
     task_id: TaskID
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedBulkCreateTasks:
+    # List, name, aliases and field mapping of each task, in the order of the files.
+    tasks: tuple[
+        tuple[
+            ListID,
+            FieldSlotStr,
+            tuple[FieldSlotStr, ...],
+            FrozenFieldMappingEntityToStrings[TaskAttributeTypeT],
+        ],
+        ...,
+    ]
 
 
 @dataclass(frozen=True, slots=True)

@@ -10,6 +10,7 @@ from jumpedia.domain.enums.rank import ServerRank
 from jumpedia.domain.errors.business import (
     AnyBusinessErrorT,
     BusinessError,
+    FileLineError,
     NotInServer,
 )
 from jumpedia.domain.errors.internal import InternalError
@@ -271,7 +272,16 @@ def _create_public_services_object(
         community_access_service,
         permission_service,
     )
-    task_prepare_service = TaskPrepareService(permission_service, task_access_service)
+    task_prepare_service = TaskPrepareService(
+        attribute_repository,
+        collection_entry_repository,
+        task_repository,
+        field_mapping_build_service,
+        list_access_service,
+        permission_service,
+        strs_service,
+        task_access_service,
+    )
     task_service = TaskService(
         attribute_repository,
         collection_entry_repository,
@@ -321,6 +331,31 @@ type FuncOut[T, **P] = t.Callable[
 ]
 
 
+async def _handle_error(
+    interaction: discord.Interaction,
+    e: Exception,
+    file_line: tuple[int, str, str | None] | None = None,
+) -> None:
+    if isinstance(e, t.get_args(AnyBusinessErrorT.__value__)):
+        e = t.cast(AnyBusinessErrorT, e)
+        await _domain_error_handling.handle_domain_error(interaction, e, file_line)
+
+    elif isinstance(e, t.get_args(AnyLexErrorT.__value__)):
+        e = t.cast(AnyLexErrorT, e)
+        await _dsl_error_handling.handle_lex_error(interaction, e, file_line)
+
+    elif isinstance(e, t.get_args(AnyParseErrorT.__value__)):
+        e = t.cast(AnyParseErrorT, e)
+        await _dsl_error_handling.handle_parse_error(interaction, e, file_line)
+
+    elif isinstance(e, t.get_args(AnyEvalErrorT.__value__)):
+        e = t.cast(AnyEvalErrorT, e)
+        await _dsl_error_handling.handle_eval_error(interaction, e, file_line)
+
+    else:
+        raise AssertionError(f"'{e=}' is not any business or DSL error type")
+
+
 def with_context[T: BaseInterface, **P]() -> t.Callable[
     [FuncIn[T, P]],
     FuncOut[T, P],
@@ -363,27 +398,16 @@ def with_context[T: BaseInterface, **P]() -> t.Callable[
                         *args,
                         **kwargs,
                     )
-                except t.get_args(AnyBusinessErrorT.__value__) as e:
-                    e = t.cast(AnyBusinessErrorT, e)
-                    await _domain_error_handling.handle_domain_error(interaction, e)
+                except FileLineError as e:
+                    # Shown like the original error, with the line added below it.
+                    await _handle_error(
+                        interaction,
+                        e.original,
+                        (e.line_index, e.line_text.raw, e.option_name),
+                    )
 
-                except DslError as e:
-                    if isinstance(e, t.get_args(AnyLexErrorT.__value__)):
-                        e = t.cast(AnyLexErrorT, e)
-                        await _dsl_error_handling.handle_lex_error(interaction, e)
-
-                    elif isinstance(e, t.get_args(AnyParseErrorT.__value__)):
-                        e = t.cast(AnyParseErrorT, e)
-                        await _dsl_error_handling.handle_parse_error(interaction, e)
-
-                    elif isinstance(e, t.get_args(AnyEvalErrorT.__value__)):
-                        e = t.cast(AnyEvalErrorT, e)
-                        await _dsl_error_handling.handle_eval_error(interaction, e)
-
-                    else:
-                        raise AssertionError(
-                            f"'{e=}' is not any of the 3 DSL error types"
-                        )
+                except (*t.get_args(AnyBusinessErrorT.__value__), DslError) as e:
+                    await _handle_error(interaction, e)
 
                 except InternalError, Exception:
                     await messages.error(

@@ -18,12 +18,20 @@ from jumpedia.domain.errors.business import (
     NotFoundByName,
     NotFoundBySyn,
     SynAlreadyTaken,
+    SynsNotUnique,
 )
 from jumpedia.domain.sentinels.default import DEFAULT
-from jumpedia.domain.typing.attribute import SlotTypeT, TaskAttributeTypeT
+from jumpedia.domain.typing.attribute import (
+    AttributeID,
+    SlotTypeT,
+    TaskAttributeTypeT,
+)
+from jumpedia.domain.typing.collection_entry import FrozenCollectionT
 from jumpedia.domain.typing.field_mapping import (
+    FrozenFieldMappingEntityToStrings,
     RawFieldMappingT,
 )
+from jumpedia.domain.typing.list import ListID
 from jumpedia.domain.value_objects.attribute import AttributeSynStr
 from jumpedia.domain.value_objects.community import CommunityNameStr
 from jumpedia.domain.value_objects.field_slot import FieldSlotStr
@@ -38,7 +46,12 @@ from jumpedia.repositories.dtos.task import TaskAliasInsert, TaskInsert
 
 lazy from jumpedia.repositories.field_slot import FieldSlotRepository
 lazy from jumpedia.repositories.task import TaskRepository
-from jumpedia.services.dtos.task import PreparedDeleteTask, TaskInfo
+from jumpedia.services.dtos.bulk import BulkLine
+from jumpedia.services.dtos.task import (
+    PreparedBulkCreateTasks,
+    PreparedDeleteTask,
+    TaskInfo,
+)
 
 lazy from jumpedia.services.internal.edit_mode import EditModeService
 lazy from jumpedia.services.internal.field_mapping import (
@@ -47,7 +60,7 @@ lazy from jumpedia.services.internal.field_mapping import (
 )
 lazy from jumpedia.services.internal.permission import PermissionService
 lazy from jumpedia.services.internal.strs import StrsService
-lazy from jumpedia.services.list import ListAccessService
+lazy from jumpedia.services.list import ListAccessService, ListCacheT
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -304,10 +317,55 @@ class TaskService:
 
         return task
 
+    # --- Bulk --- #
+    # Writes what TaskPrepareService verified, in a few batched calls.
+
+    def bulk_create(self, prepared: PreparedBulkCreateTasks) -> tuple[TaskEntity, ...]:
+        tasks = self._task_repository.create_many(
+            TaskInsert(list_id, task_name)
+            for list_id, task_name, _, _ in prepared.tasks
+        )
+        alias_inserts: list[TaskAliasInsert] = []
+        slot_inserts: list[FieldSlotInsert] = []
+
+        for task_entity, (_, _, aliases, fm) in zip(tasks, prepared.tasks, strict=True):
+            for i, alias in enumerate(aliases):
+                alias_inserts.append(
+                    TaskAliasInsert(
+                        task_entity.task_id, Index(i), task_entity.list_id, alias
+                    )
+                )
+
+            for attr, field in fm.items():
+                for i, slot in enumerate(field):
+                    slot_inserts.append(
+                        FieldSlotInsert(
+                            task_entity.list_id,
+                            task_entity.task_id,
+                            attr.attribute_id,
+                            Index(i),
+                            slot,
+                        )
+                    )
+
+        self._task_repository.create_many_aliases(alias_inserts)
+
+        if slot_inserts:
+            self._field_slot_repository.create_many(slot_inserts)
+
+        return tasks
+
 
 @dataclass(frozen=True, slots=True, eq=False)
 class TaskPrepareService:
+    _attribute_repository: AttributeRepository
+    _collection_entry_repository: CollectionEntryRepository
+    _task_repository: TaskRepository
+
+    _field_mapping_build_service: FieldMappingBuildService
+    _list_access_service: ListAccessService
     _permission_service: PermissionService
+    _strs_service: StrsService
     _task_access_service: TaskAccessService
 
     def delete(
@@ -320,6 +378,123 @@ class TaskPrepareService:
         self._permission_service.ensure_community_rank(member, CommunityRank.MODERATOR)
 
         return PreparedDeleteTask(task.task_id), lst, task
+
+    # --- Bulk --- #
+    # Every line is verified before the confirmation, so it is never asked for files
+    # that would fail. Each line is verified against the result of the lines before
+    # it. Every line names its own list, and each list is loaded once. TaskService
+    # writes the result once confirmed.
+
+    def bulk_create(
+        self,
+        lines: t.Sequence[
+            BulkLine[
+                tuple[
+                    FieldSlotStr,
+                    ListNameStr,
+                    tuple[FieldSlotStr, ...],
+                    RawFieldMappingT,
+                ]
+            ]
+        ],
+    ) -> PreparedBulkCreateTasks:
+        ATTRIBUTE_TYPES: t.Final = AttributeType.TASK.as_set()
+        ATTRIBUTE_KINDS: t.Final = AttributeKind.NONE_KINDED
+
+        lists: ListCacheT = {}
+        # Per list: its tasks, its count of tasks and its attributes
+        syn_to_task: dict[ListID, dict[FieldSlotStr, TaskEntity]] = {}
+        task_count: dict[ListID, int] = {}
+        syn_to_attr: dict[
+            ListID, t.Mapping[AttributeSynStr, AttributeEntity[TaskAttributeTypeT]]
+        ] = {}
+        attr_id_to_collection: dict[
+            ListID, t.Mapping[AttributeID, FrozenCollectionT]
+        ] = {}
+        # Per list: the names and aliases of the tasks of earlier lines
+        new_syns: dict[ListID, set[FieldSlotStr]] = {}
+
+        verified: list[
+            tuple[
+                ListID,
+                FieldSlotStr,
+                tuple[FieldSlotStr, ...],
+                FrozenFieldMappingEntityToStrings[TaskAttributeTypeT],
+            ]
+        ] = []
+
+        for line in lines:
+            with line.blame():
+                task_name, list_name, aliases, field_mapping = line.value
+
+                community, member, lst = (
+                    self._list_access_service.get_convenient_cached(lists, list_name)
+                )
+
+                if lst.list_id not in syn_to_task:
+                    self._permission_service.ensure_community_rank(
+                        member, CommunityRank.HELPER
+                    )
+
+                    syn_to_task[lst.list_id] = (
+                        self._task_repository.get_syn_to_task_by_list_id(lst.list_id)
+                    )
+                    task_count[lst.list_id] = self._task_repository.count_by_list(
+                        lst.list_id
+                    )
+                    new_syns[lst.list_id] = set()
+                    syn_to_attr[lst.list_id] = (
+                        self._attribute_repository.get_syn_to_attribute_by_list_id(
+                            lst.list_id, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
+                        )
+                    )
+                    attr_id_to_collection[lst.list_id] = (
+                        self._collection_entry_repository.get_grouped_collections_by_list_id(
+                            lst.list_id, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
+                        )
+                    )
+
+                if task_count[lst.list_id] >= community.limits.list_task_count_max:
+                    raise CountLimitReached(
+                        Concept.TASK, community.limits.list_task_count_max
+                    )
+
+                if len(aliases) > community.limits.field_slot_count_max:
+                    raise AliasCountLimitSurpassed(
+                        community.limits.field_slot_count_max, task_name, aliases
+                    )
+
+                syns: tuple[FieldSlotStr, ...] = (task_name, *aliases)
+
+                self._strs_service.validate_unique_syns(syns, Concept.TASK)
+
+                for syn in syns:
+                    colliding_task = syn_to_task[lst.list_id].get(syn)
+
+                    if colliding_task is not None:
+                        raise SynAlreadyTaken(
+                            colliding_task,
+                            syn,
+                            colliding_task.name != syn,
+                            syn != task_name,
+                        )
+
+                    # Taken by a task of an earlier line
+                    if syn in new_syns[lst.list_id]:
+                        raise SynsNotUnique(Concept.TASK, syn)
+
+                new_syns[lst.list_id].update(syns)
+
+                fm = self._field_mapping_build_service.build_raw(
+                    field_mapping,
+                    syn_to_attr[lst.list_id],
+                    attr_id_to_collection[lst.list_id],
+                )
+
+                task_count[lst.list_id] += 1
+                verified.append((lst.list_id, task_name, aliases, fm))
+
+        return PreparedBulkCreateTasks(tuple(verified))
 
 
 @dataclass(frozen=True, slots=True, eq=False)

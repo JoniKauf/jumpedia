@@ -65,6 +65,8 @@ type AnyBusinessErrorT = (
     | UserAlreadyHasRank
     | InvalidSlotForSlotType
     | UnknownCommand
+    | NoLinesInFile
+    | FileLineCountsDiffer
 )
 
 
@@ -336,3 +338,26 @@ class InvalidSlotForSlotType(BusinessError):
 @dataclass()
 class UnknownCommand(BusinessError):
     name: Str
+
+
+# --- Bulk --- #
+@dataclass()
+class NoLinesInFile(BusinessError):
+    option_name: str
+
+
+@dataclass()
+class FileLineCountsDiffer(BusinessError):
+    # Option name and line count of each file
+    line_counts: tuple[tuple[str, int], ...]
+
+
+@dataclass()
+class FileLineError(BusinessError):
+    """Error of a line of a file, wrapped so the line can be shown with it."""
+
+    original: Exception
+    line_index: int
+    line_text: Str
+    # The file the line is from. None if the error is about the line of every file.
+    option_name: str | None = None

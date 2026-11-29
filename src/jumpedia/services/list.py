@@ -28,6 +28,11 @@ lazy from jumpedia.services.dtos.list import ListInfo, ListSummary, PreparedDele
 lazy from jumpedia.services.internal.permission import PermissionService
 lazy from jumpedia.services.member import MemberAccessService
 
+# The lists named in a bulk file, by the name they were named with.
+type ListCacheT = dict[
+    ListNameStr | DEFAULT, tuple[CommunityEntity, MemberEntity, ListEntity]
+]
+
 
 @dataclass(frozen=True, slots=True, eq=False)
 class ListService:
@@ -222,3 +227,13 @@ class ListAccessService:
             lst = self.get_by_community_and_name_or_raise(community, list_name)
 
         return (community, member, lst)
+
+    def get_convenient_cached(
+        self, cache: ListCacheT, list_name: ListNameStr | DEFAULT
+    ) -> tuple[CommunityEntity, MemberEntity, ListEntity]:
+        """For bulk files, where many lines name the same list."""
+
+        if list_name not in cache:
+            cache[list_name] = self.get_convenient(DEFAULT, list_name)
+
+        return cache[list_name]

@@ -45,6 +45,22 @@ class TaskRepository(BaseRepository):
 
         return task_model_to_entity(obj)
 
+    def create_many(self, tasks: t.Iterable[TaskInsert]) -> tuple[TaskEntity, ...]:
+        """Preserves order."""
+        objs = tuple(
+            TaskModel(
+                list_id=task.list_id,
+                name_hash=task.name.hash,
+                name=task.name.real,
+            )
+            for task in tasks
+        )
+
+        self._session.add_all(objs)
+        self._session.flush()
+
+        return tuple(task_model_to_entity(obj) for obj in objs)
+
     def get_by_id(self, task_id: int) -> TaskModel | None:
         return self._session.get(TaskModel, task_id)
 
