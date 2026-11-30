@@ -108,6 +108,19 @@ class FieldMappingBuildService:
     _edit_mode_service: EditModeService
     _slot_type_service: SlotTypeService
 
+    def by_attribute[T: AnyAttributeTypeT](
+        self,
+        field_mapping: t.Mapping[AttributeID, tuple[FieldSlotStr, ...]],
+        syn_to_attr: t.Mapping[AttributeSynStr, AttributeEntity[T]],
+    ) -> dict[AttributeEntity[T], tuple[FieldSlotStr, ...]]:
+        """A saved field mapping, by attribute instead of attribute ID, as
+        `build_edit` takes it.
+        """
+
+        id_to_attr = {attr.attribute_id: attr for attr in syn_to_attr.values()}
+
+        return {id_to_attr[attr_id]: field for attr_id, field in field_mapping.items()}
+
     def build_raw[T: AnyAttributeTypeT](
         self,
         field_mapping: RawFieldMappingT,

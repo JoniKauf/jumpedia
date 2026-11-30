@@ -23,6 +23,7 @@ from jumpedia.domain.typing.attribute import (
 )
 from jumpedia.domain.typing.community import CommunityID
 from jumpedia.domain.typing.field_mapping import (
+    AbstractFieldMappingEntityToStringT,
     FrozenFieldMappingEntityToStrings,
     RawFieldMappingT,
 )
@@ -46,6 +47,7 @@ lazy from jumpedia.repositories.task import TaskRepository
 from jumpedia.services.dtos.bulk import BulkLine
 from jumpedia.services.dtos.member_task import (
     MemberTaskInfo,
+    PreparedBulkEditMemberFieldMappings,
     PreparedBulkGiveTasks,
     PreparedBulkTakeTasks,
 )
@@ -186,12 +188,12 @@ class MemberTaskService:
 
         del actor_member, target_user
 
-        member_task = self._member_task_repository.get_by_member_id_and_task_id(
-            target_member.member_id, task.task_id
+        member_task = _ensure_given(
+            target_member,
+            self._member_task_repository.get_by_member_id_and_task_id(
+                target_member.member_id, task.task_id
+            ),
         )
-
-        if member_task is None:
-            raise MemberDoesNotHaveTask(target_member)
 
         ATTRIBUTE_TYPES: t.Final = AttributeType.USER.as_set()
         ATTRIBUTE_KINDS: t.Final = AttributeKind.NONE_KINDED
@@ -204,16 +206,14 @@ class MemberTaskService:
                 lst.list_id, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
             )
         )
-        id_to_attr = {attr.attribute_id: attr for attr in syn_to_attr.values()}
-
         new_mfm = self._field_mapping_build_service.build_edit(
             edit_mode,
-            {
-                id_to_attr[attr_id]: field
-                for attr_id, field in self._member_field_slot_repository.get_field_mapping_by_member_id_and_task_id(
+            self._field_mapping_build_service.by_attribute(
+                self._member_field_slot_repository.get_field_mapping_by_member_id_and_task_id(
                     target_member.member_id, task.task_id
-                ).items()
-            },
+                ),
+                syn_to_attr,
+            ),
             new_member_field_mapping,
             syn_to_attr,
             attr_id_to_collection,
@@ -264,11 +264,29 @@ class MemberTaskService:
     def bulk_take_from_user(self, prepared: PreparedBulkTakeTasks) -> None:
         self._member_task_repository.delete_many(prepared.member_task_ids)
 
+    def bulk_edit_member_field_mapping(
+        self, prepared: PreparedBulkEditMemberFieldMappings
+    ) -> None:
+        self._member_field_slot_repository.replace_all_by_member_task_ids(
+            tuple(
+                member_task.member_task_id for member_task, _ in prepared.member_tasks
+            ),
+            (
+                MemberFieldSlotInsert(
+                    member_task.member_task_id, attr.attribute_id, Index(i), slot
+                )
+                for member_task, mfm in prepared.member_tasks
+                for attr, field in mfm.items()
+                for i, slot in enumerate(field)
+            ),
+        )
+
 
 @dataclass(frozen=True, slots=True, eq=False)
 class MemberTaskPrepareService:
     _attribute_repository: AttributeRepository
     _collection_entry_repository: CollectionEntryRepository
+    _member_field_slot_repository: MemberFieldSlotRepository
     _member_task_repository: MemberTaskRepository
     _task_repository: TaskRepository
 
@@ -396,6 +414,91 @@ class MemberTaskPrepareService:
         return (
             PreparedBulkTakeTasks(
                 tuple(member_task.member_task_id for member_task in to_delete)
+            ),
+            target_member,
+        )
+
+    def bulk_edit_member_field_mapping(
+        self,
+        edit_mode: FieldMappingEditMode,
+        target_user: UserRef | DEFAULT,
+        lines: t.Sequence[BulkLine[FieldSlotStr, RawFieldMappingT, ListNameStr | DEFAULT]],
+    ) -> tuple[PreparedBulkEditMemberFieldMappings, MemberEntity]:
+        ATTRIBUTE_TYPES: t.Final = AttributeType.USER.as_set()
+        ATTRIBUTE_KINDS: t.Final = AttributeKind.NONE_KINDED
+
+        # --- Get Data --- #
+        _, target_member, lists, list_ids = self._get_lists(
+            {line.value[2] for line in lines}, target_user
+        )
+
+        syn_to_task = self._task_repository.get_syn_to_task_by_list_ids(list_ids)
+        syn_to_attr = self._attribute_repository.get_syn_to_attribute_by_list_ids(
+            list_ids, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
+        )
+        attr_id_to_collection = (
+            self._collection_entry_repository.get_grouped_collections_by_list_ids(
+                list_ids, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
+            )
+        )
+        task_id_to_member_task: dict[TaskID, MemberTaskEntity] = {
+            task.task_id: member_task
+            for member_task, task in self._member_task_repository.get_member_tasks_and_tasks_by_list_ids_and_member_id(
+                list_ids, target_member.member_id
+            ).items()
+        }
+        saved_mfm = self._member_field_slot_repository.get_grouped_field_mapping_by_member_id_and_list_ids(
+            target_member.member_id, list_ids
+        )
+
+        # A task on more than one line gets the edits of all its lines.
+        task_id_to_mfm: dict[
+            TaskID, AbstractFieldMappingEntityToStringT[AnyAttributeTypeT]
+        ] = {}
+
+        edited: dict[TaskID, MemberTaskEntity] = {}
+
+        # --- Verify Every Line --- #
+        for line in lines:
+            with blame(line):
+                task_syn, new_member_field_mapping, list_name = line.value
+
+                lst = self._list_access_service.get_named_or_raise(lists, list_name)
+                list_syn_to_attr = syn_to_attr.get(lst.list_id, frozendict())
+
+                task = self._task_access_service.get_loaded_by_syn_or_raise(
+                    syn_to_task.get(lst.list_id, {}), task_syn
+                )
+
+                member_task = _ensure_given(
+                    target_member, task_id_to_member_task.get(task.task_id)
+                )
+
+                current_mfm = (
+                    task_id_to_mfm[task.task_id]
+                    if task.task_id in task_id_to_mfm
+                    else self._field_mapping_build_service.by_attribute(
+                        saved_mfm.get(task.task_id, frozendict()), list_syn_to_attr
+                    )
+                )
+
+                task_id_to_mfm[task.task_id] = (
+                    self._field_mapping_build_service.build_edit(
+                        edit_mode,
+                        current_mfm,
+                        new_member_field_mapping,
+                        list_syn_to_attr,
+                        attr_id_to_collection,
+                    )
+                )
+                edited[task.task_id] = member_task
+
+        return (
+            PreparedBulkEditMemberFieldMappings(
+                tuple(
+                    (member_task, task_id_to_mfm[task_id])
+                    for task_id, member_task in edited.items()
+                )
             ),
             target_member,
         )

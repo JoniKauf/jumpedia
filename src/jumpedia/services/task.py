@@ -26,6 +26,7 @@ from jumpedia.domain.typing.attribute import (
     TaskAttributeTypeT,
 )
 from jumpedia.domain.typing.field_mapping import (
+    AbstractFieldMappingEntityToStringT,
     FrozenFieldMappingEntityToStrings,
     RawFieldMappingT,
 )
@@ -49,6 +50,7 @@ from jumpedia.services.dtos.bulk import BulkLine
 from jumpedia.services.dtos.task import (
     PreparedBulkCreateTasks,
     PreparedBulkEditTaskAliases,
+    PreparedBulkEditTaskFieldMappings,
     PreparedBulkEditTaskNames,
     PreparedDeleteTask,
     TaskInfo,
@@ -240,16 +242,12 @@ class TaskService:
                 lst.list_id, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
             )
         )
-        id_to_attr = {attr.attribute_id: attr for attr in syn_to_attr.values()}
-
         new_fm = self._field_mapping_build_service.build_edit(
             edit_mode,
-            {
-                id_to_attr[attr_id]: field
-                for attr_id, field in self._field_slot_repository.get_field_mapping_by_task_id(
-                    task.task_id
-                ).items()
-            },
+            self._field_mapping_build_service.by_attribute(
+                self._field_slot_repository.get_field_mapping_by_task_id(task.task_id),
+                syn_to_attr,
+            ),
             new_field_mapping,
             syn_to_attr,
             attr_id_to_collection,
@@ -322,11 +320,27 @@ class TaskService:
             ),
         )
 
+    def bulk_edit_field_mapping(
+        self, prepared: PreparedBulkEditTaskFieldMappings
+    ) -> None:
+        self._field_slot_repository.replace_all_by_task_ids(
+            tuple(task.task_id for task, _ in prepared.tasks),
+            (
+                FieldSlotInsert(
+                    task.list_id, task.task_id, attr.attribute_id, Index(i), slot
+                )
+                for task, fm in prepared.tasks
+                for attr, field in fm.items()
+                for i, slot in enumerate(field)
+            ),
+        )
+
 
 @dataclass(frozen=True, slots=True, eq=False)
 class TaskPrepareService:
     _attribute_repository: AttributeRepository
     _collection_entry_repository: CollectionEntryRepository
+    _field_slot_repository: FieldSlotRepository
     _task_repository: TaskRepository
 
     _field_mapping_build_service: FieldMappingBuildService
@@ -546,6 +560,77 @@ class TaskPrepareService:
 
         return PreparedBulkEditTaskAliases(
             tuple((task, id_to_aliases[task_id]) for task_id, task in edited.items())
+        )
+
+    def bulk_edit_field_mapping(
+        self,
+        edit_mode: FieldMappingEditMode,
+        lines: t.Sequence[BulkLine[FieldSlotStr, ListNameStr, RawFieldMappingT]],
+    ) -> PreparedBulkEditTaskFieldMappings:
+        ATTRIBUTE_TYPES: t.Final = AttributeType.TASK.as_set()
+        ATTRIBUTE_KINDS: t.Final = AttributeKind.NONE_KINDED
+
+        # --- Get Data --- #
+        _, lists, list_ids = self._get_lists(
+            {line.value[1] for line in lines}, CommunityRank.MODERATOR
+        )
+
+        syn_to_task = self._task_repository.get_syn_to_task_by_list_ids(list_ids)
+        syn_to_attr = self._attribute_repository.get_syn_to_attribute_by_list_ids(
+            list_ids, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
+        )
+        attr_id_to_collection = (
+            self._collection_entry_repository.get_grouped_collections_by_list_ids(
+                list_ids, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
+            )
+        )
+        saved_fm = self._field_slot_repository.get_task_field_mapping_by_list_ids(
+            list_ids
+        )
+
+        # Per list: its tasks by name
+        syn_to_task_id, id_to_task = _split_syn_to_task(syn_to_task, list_ids)
+
+        # A task on more than one line gets the edits of all its lines.
+        task_id_to_fm: dict[
+            TaskID, AbstractFieldMappingEntityToStringT[TaskAttributeTypeT]
+        ] = {}
+
+        edited: dict[TaskID, TaskEntity] = {}
+
+        # --- Verify Every Line --- #
+        for line in lines:
+            with blame(line):
+                task_name, list_name, new_field_mapping = line.value
+
+                lst = self._list_access_service.get_named_or_raise(lists, list_name)
+                list_syn_to_attr = syn_to_attr.get(lst.list_id, frozendict())
+
+                task = self._task_access_service.get_loaded_by_name_or_raise(
+                    syn_to_task_id[lst.list_id], id_to_task[lst.list_id], task_name
+                )
+
+                current_fm = (
+                    task_id_to_fm[task.task_id]
+                    if task.task_id in task_id_to_fm
+                    else self._field_mapping_build_service.by_attribute(
+                        saved_fm.get(task.task_id, frozendict()), list_syn_to_attr
+                    )
+                )
+
+                task_id_to_fm[task.task_id] = (
+                    self._field_mapping_build_service.build_edit(
+                        edit_mode,
+                        current_fm,
+                        new_field_mapping,
+                        list_syn_to_attr,
+                        attr_id_to_collection,
+                    )
+                )
+                edited[task.task_id] = task
+
+        return PreparedBulkEditTaskFieldMappings(
+            tuple((task, task_id_to_fm[task_id]) for task_id, task in edited.items())
         )
 
     def _get_lists(

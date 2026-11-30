@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from jumpedia.domain.entities.task import TaskEntity
 from jumpedia.domain.typing.attribute import TaskAttributeTypeT
 from jumpedia.domain.typing.field_mapping import (
+    AbstractFieldMappingEntityToStringT,
     FrozenFieldMappingEntityToSlotTypeT,
     FrozenFieldMappingEntityToStrings,
 )
@@ -40,6 +41,15 @@ class PreparedBulkEditTaskNames:
 class PreparedBulkEditTaskAliases:
     # All aliases each edited task ends up with.
     tasks: tuple[tuple[TaskEntity, tuple[FieldSlotStr, ...]], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedBulkEditTaskFieldMappings:
+    # The whole field mapping each edited task ends up with.
+    tasks: tuple[
+        tuple[TaskEntity, AbstractFieldMappingEntityToStringT[TaskAttributeTypeT]],
+        ...,
+    ]
 
 
 @dataclass(frozen=True, slots=True)

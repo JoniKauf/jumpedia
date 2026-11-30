@@ -272,6 +272,7 @@ def _create_public_services_object(
     member_task_prepare_service = MemberTaskPrepareService(
         attribute_repository,
         collection_entry_repository,
+        member_field_slot_repository,
         member_task_repository,
         task_repository,
         field_mapping_build_service,
@@ -290,6 +291,7 @@ def _create_public_services_object(
     task_prepare_service = TaskPrepareService(
         attribute_repository,
         collection_entry_repository,
+        field_slot_repository,
         task_repository,
         field_mapping_build_service,
         list_access_service,

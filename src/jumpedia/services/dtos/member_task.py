@@ -4,6 +4,7 @@ from jumpedia.domain.entities.task import TaskEntity
 from jumpedia.domain.errors.internal import dataclass
 from jumpedia.domain.typing.attribute import AnyAttributeTypeT
 from jumpedia.domain.typing.field_mapping import (
+    AbstractFieldMappingEntityToStringT,
     FrozenFieldMappingEntityToSlotTypeT,
     FrozenFieldMappingEntityToStrings,
 )
@@ -32,3 +33,12 @@ class PreparedBulkGiveTasks:
 @dataclass(frozen=True, slots=True)
 class PreparedBulkTakeTasks:
     member_task_ids: tuple[MemberTaskID, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedBulkEditMemberFieldMappings:
+    # The whole user field mapping each edited given task ends up with.
+    member_tasks: tuple[
+        tuple[MemberTaskEntity, AbstractFieldMappingEntityToStringT[AnyAttributeTypeT]],
+        ...,
+    ]

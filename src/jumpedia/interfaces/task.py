@@ -341,6 +341,36 @@ class TaskInterface(
             lambda prepared: t"The aliases of {F.string(str(len(prepared.tasks)), embedded=False)} {F.format(Concept.TASK, plural=True)} were edited successfully!",
         )
 
+    @bulk_group.command(name="edit_field_mapping")
+    @with_context()
+    async def bulk_edit_field_mapping(
+        self,
+        ctx: CommandContext,
+        task_name_file: discord.Attachment,
+        list_name_file: discord.Attachment,
+        new_field_mapping_dsl_file: discord.Attachment,
+        edit_mode: FieldMappingEditModeInterfaceEnum,
+    ) -> None:
+        task_names = await bindings.bulk.column(
+            *expr.expr_eval(t"{task_name_file}"), FieldSlotStr
+        )
+        lines = bindings.bulk.rows(
+            task_names,
+            await bindings.bulk.column(*expr.expr_eval(t"{list_name_file}"), ListNameStr, task_names),
+            await bindings.bulk.column(*expr.expr_eval(t"{new_field_mapping_dsl_file}"), bindings.mapping.field_mapping, task_names),
+        )
+
+        await _run_bulk(
+            ctx,
+            lambda: ctx.services.task_prepare.bulk_edit_field_mapping(
+                FieldMappingEditMode(edit_mode.value), lines
+            ),
+            ctx.services.task.bulk_edit_field_mapping,
+            lambda prepared: t"Are you sure you want to edit the field mapping of {F.string(str(len(prepared.tasks)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
+            t"{F.format(Concept.TASK)} {F.format(Concept.FIELD_MAPPING, plural=True)} Edited",
+            lambda prepared: t"The field mapping of {F.string(str(len(prepared.tasks)), embedded=False)} {F.format(Concept.TASK, plural=True)} was edited successfully!",
+        )
+
     @bulk_group.command(name="give")
     @with_context()
     async def bulk_give(
@@ -401,6 +431,39 @@ class TaskInterface(
             lambda _: t"Are you sure you want to take {F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
             t"{F.format(Concept.TASK, plural=True)} Taken",
             lambda prepared: t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} have been taken from the {F.full_mention(prepared[1])} successfully!",
+        )
+
+    @bulk_group.command(name="edit_given")
+    @with_context()
+    async def bulk_edit_given(
+        self,
+        ctx: CommandContext,
+        task_name_or_alias_file: discord.Attachment,
+        new_user_field_mapping_file: discord.Attachment,
+        edit_mode: FieldMappingEditModeInterfaceEnum,
+        user: discord.User | None = None,
+        list_name_file: discord.Attachment | None = None,
+    ) -> None:
+        task_syns = await bindings.bulk.column(
+            *expr.expr_eval(t"{task_name_or_alias_file}"), FieldSlotStr
+        )
+        lines = bindings.bulk.rows(
+            task_syns,
+            await bindings.bulk.column(*expr.expr_eval(t"{new_user_field_mapping_file}"), bindings.mapping.field_mapping, task_syns),
+            await _list_name_column(list_name_file, task_syns),
+        )
+
+        await _run_bulk(
+            ctx,
+            lambda: ctx.services.member_task_prepare.bulk_edit_member_field_mapping(
+                FieldMappingEditMode(edit_mode.value), user_ref.user_ref(user), lines
+            ),
+            lambda prepared: ctx.services.member_task.bulk_edit_member_field_mapping(
+                prepared[0]
+            ),
+            lambda prepared: t"Are you sure you want to update {F.string(str(len(prepared[0].member_tasks)), embedded=False)} given {F.format(Concept.TASK, plural=True)}?",
+            t"Given {F.format(Concept.TASK, plural=True)} Updated",
+            lambda prepared: t"{F.string(str(len(prepared[0].member_tasks)), embedded=False)} {F.format(Concept.TASK, plural=True)} the {F.full_mention(prepared[1])} had already given themselves were updated successfully!",
         )
 
 

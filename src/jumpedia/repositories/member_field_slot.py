@@ -70,6 +70,16 @@ class MemberFieldSlotRepository(BaseRepository):
         member_id: MemberID,
         list_id: ListID,
     ) -> frozendict[TaskID, FrozenFieldMappingIDToStringsT]:
+        return self.get_grouped_field_mapping_by_member_id_and_list_ids(
+            member_id, (list_id,)
+        )
+
+    def get_grouped_field_mapping_by_member_id_and_list_ids(
+        self,
+        member_id: MemberID,
+        list_ids: t.Collection[ListID],
+    ) -> frozendict[TaskID, FrozenFieldMappingIDToStringsT]:
+        """Task IDs are unique across lists, so the lists share one mapping."""
         stmt = (
             select(
                 MemberTaskModel.task_id,
@@ -83,7 +93,7 @@ class MemberFieldSlotRepository(BaseRepository):
             )
             .where(
                 MemberTaskModel.member_id == member_id,
-                MemberTaskModel.list_id == list_id,
+                MemberTaskModel.list_id.in_(list_ids),
             )
             .order_by(
                 MemberTaskModel.task_id,
@@ -123,8 +133,15 @@ class MemberFieldSlotRepository(BaseRepository):
         member_task_id: MemberTaskID,
         member_field_slots: t.Iterable[MemberFieldSlotInsert],
     ) -> None:
+        self.replace_all_by_member_task_ids((member_task_id,), member_field_slots)
+
+    def replace_all_by_member_task_ids(
+        self,
+        member_task_ids: t.Collection[MemberTaskID],
+        member_field_slots: t.Iterable[MemberFieldSlotInsert],
+    ) -> None:
         stmt = delete(MemberFieldSlotModel).where(
-            MemberFieldSlotModel.member_task_id == member_task_id
+            MemberFieldSlotModel.member_task_id.in_(member_task_ids)
         )
 
         self._session.execute(stmt)
