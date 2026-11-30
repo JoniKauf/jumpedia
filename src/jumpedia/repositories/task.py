@@ -328,6 +328,13 @@ class TaskRepository(BaseRepository):
         self,
         list_id: ListID,
     ) -> frozendict[TaskID, tuple[FieldSlotStr, ...]]:
+        return self.get_grouped_aliases_by_list_ids((list_id,))
+
+    def get_grouped_aliases_by_list_ids(
+        self,
+        list_ids: t.Collection[ListID],
+    ) -> frozendict[TaskID, tuple[FieldSlotStr, ...]]:
+        """Task IDs are unique across lists, so the lists share one mapping."""
         stmt = (
             select(TaskAliasModel)
             .join(
@@ -335,7 +342,7 @@ class TaskRepository(BaseRepository):
                 TaskModel.task_id == TaskAliasModel.task_id,
             )
             .where(
-                TaskModel.list_id == list_id,
+                TaskModel.list_id.in_(list_ids),
             )
             .order_by(
                 TaskAliasModel.task_id.asc(),
@@ -401,27 +408,19 @@ class TaskRepository(BaseRepository):
         task_id: TaskID,
         aliases: t.Iterable[TaskAliasInsert],
     ) -> None:
+        self.update_many_aliases((task_id,), aliases)
+
+    def update_many_aliases(
+        self,
+        task_ids: t.Collection[TaskID],
+        aliases: t.Iterable[TaskAliasInsert],
+    ) -> None:
+        """Replaces all aliases of the given tasks."""
         self._session.execute(
-            delete(TaskAliasModel).where(
-                TaskAliasModel.task_id == task_id,
-            )
+            delete(TaskAliasModel).where(TaskAliasModel.task_id.in_(task_ids))
         )
 
-        objs = tuple(
-            TaskAliasModel(
-                task_id=task_id,
-                index=alias.index.value,
-                list_id=alias.list_id,
-                alias=alias.alias.real,
-                alias_hash=alias.alias.hash,
-            )
-            for alias in aliases
-        )
-
-        if objs:
-            self._session.add_all(objs)
-
-        self._session.flush()
+        self.create_many_aliases(aliases)
 
     def get_all_missing_by_list_id_and_member_id(
         self,

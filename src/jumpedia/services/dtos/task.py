@@ -37,6 +37,12 @@ class PreparedBulkEditTaskNames:
 
 
 @dataclass(frozen=True, slots=True)
+class PreparedBulkEditTaskAliases:
+    # All aliases each edited task ends up with.
+    tasks: tuple[tuple[TaskEntity, tuple[FieldSlotStr, ...]], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class TaskInfo:
     task: TaskEntity
     data: FrozenFieldMappingEntityToSlotTypeT[TaskAttributeTypeT]

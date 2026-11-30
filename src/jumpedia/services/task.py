@@ -48,6 +48,7 @@ lazy from jumpedia.repositories.task import TaskRepository
 from jumpedia.services.dtos.bulk import BulkLine
 from jumpedia.services.dtos.task import (
     PreparedBulkCreateTasks,
+    PreparedBulkEditTaskAliases,
     PreparedBulkEditTaskNames,
     PreparedDeleteTask,
     TaskInfo,
@@ -189,41 +190,20 @@ class TaskService:
 
         self._permission_service.ensure_community_rank(member, CommunityRank.MODERATOR)
 
-        self._strs_service.validate_unique_aliases(new_aliases, Concept.TASK)
-
         current_aliases = self._task_repository.get_aliases_by_task_id(task.task_id)
-
-        new_aliases = self._edit_mode_service.handle_alias_edit(
-            edit_mode, current_aliases, new_aliases, Concept.TASK
+        new_aliases = self._task_access_service.get_new_aliases(
+            edit_mode, current_aliases, new_aliases
         )
 
-        # If aliases exactly equal to existing ones (including order even tho technically unimportant)
-        if FieldSlotStr.sequence_real_equals(current_aliases, new_aliases):
-            raise AliasesDidNotChange(task, new_aliases)
-
-        del current_aliases
-
-        if len(new_aliases) > community.limits.field_slot_count_max:
-            raise AliasCountLimitSurpassed(
-                community.limits.field_slot_count_max, task.name, new_aliases
-            )
-
-        # Check if name collision with current task
-        for alias in new_aliases:
-            if alias == task.name:
-                raise SynAlreadyTaken(task, alias, False, True)
-
-        existing_task_and_syn = self._task_repository.get_first_by_list_id_and_any_syn(
-            lst.list_id, new_aliases, task.task_id
+        self._task_access_service.verify_new_aliases(
+            community,
+            task,
+            current_aliases,
+            new_aliases,
+            self._task_repository.get_first_by_list_id_and_any_syn(
+                lst.list_id, new_aliases, task.task_id
+            ),
         )
-
-        # Check syn collision for other tasks (collisions with aliases of current task are allowed)
-        if existing_task_and_syn is not None:
-            existing_task, existing_syn = existing_task_and_syn
-
-            raise SynAlreadyTaken(
-                existing_task, existing_syn, existing_task.name != existing_syn, True
-            )
 
         self._task_repository.update_aliases(
             task.task_id,
@@ -330,6 +310,18 @@ class TaskService:
     def bulk_edit_name(self, prepared: PreparedBulkEditTaskNames) -> None:
         self._task_repository.update_names(prepared.task_id_to_new_name)
 
+    def bulk_edit_aliases(self, prepared: PreparedBulkEditTaskAliases) -> None:
+        # All old aliases are removed before the new ones are added, so an alias may
+        # move from one task to another within the same file.
+        self._task_repository.update_many_aliases(
+            tuple(task.task_id for task, _ in prepared.tasks),
+            (
+                TaskAliasInsert(task.task_id, Index(i), task.list_id, alias)
+                for task, aliases in prepared.tasks
+                for i, alias in enumerate(aliases)
+            ),
+        )
+
 
 @dataclass(frozen=True, slots=True, eq=False)
 class TaskPrepareService:
@@ -416,7 +408,7 @@ class TaskPrepareService:
                     task_name,
                     aliases,
                     self._task_access_service.get_loaded_first_by_any_syn(
-                        syn_to_task.get(lst.list_id, {}), (task_name, *aliases)
+                        syn_to_task.get(lst.list_id, {}), (task_name, *aliases), None
                     ),
                 )
 
@@ -450,13 +442,7 @@ class TaskPrepareService:
         # Per list: its tasks as before the files
         syn_to_task = self._task_repository.get_syn_to_task_by_list_ids(list_ids)
         # Per list: its tasks as after the lines so far
-        syn_to_task_id: dict[ListID, dict[FieldSlotStr, TaskID]] = {}
-        id_to_task: dict[ListID, dict[TaskID, TaskEntity]] = {}
-
-        for list_id in list_ids:
-            syn_to_task_id[list_id], id_to_task[list_id] = _split_syn_to_task(
-                syn_to_task.get(list_id, {})
-            )
+        syn_to_task_id, id_to_task = _split_syn_to_task(syn_to_task, list_ids)
 
         task_id_to_new_name: dict[TaskID, FieldSlotStr] = {}
 
@@ -500,6 +486,68 @@ class TaskPrepareService:
 
         return PreparedBulkEditTaskNames(task_id_to_new_name)
 
+    def bulk_edit_aliases(
+        self,
+        edit_mode: AliasEditMode,
+        lines: t.Sequence[
+            BulkLine[FieldSlotStr, tuple[FieldSlotStr, ...], ListNameStr]
+        ],
+    ) -> PreparedBulkEditTaskAliases:
+        # --- Get Data --- #
+        community, lists, list_ids = self._get_lists(
+            {line.value[2] for line in lines}, CommunityRank.MODERATOR
+        )
+
+        # Per list: its tasks, as after the lines so far
+        syn_to_task = self._task_repository.get_syn_to_task_by_list_ids(list_ids)
+        id_to_aliases: dict[TaskID, tuple[FieldSlotStr, ...]] = dict(
+            self._task_repository.get_grouped_aliases_by_list_ids(list_ids)
+        )
+        # Per list: its tasks by name, which this does not change
+        syn_to_task_id, id_to_task = _split_syn_to_task(syn_to_task, list_ids)
+
+        edited: dict[TaskID, TaskEntity] = {}
+
+        # --- Verify Every Line --- #
+        for line in lines:
+            with blame(line):
+                task_name, new_aliases, list_name = line.value
+
+                lst = self._list_access_service.get_named_or_raise(lists, list_name)
+                list_syn_to_task = syn_to_task.setdefault(lst.list_id, {})
+
+                task = self._task_access_service.get_loaded_by_name_or_raise(
+                    syn_to_task_id[lst.list_id], id_to_task[lst.list_id], task_name
+                )
+
+                current_aliases = id_to_aliases.get(task.task_id, ())
+                new_aliases = self._task_access_service.get_new_aliases(
+                    edit_mode, current_aliases, new_aliases
+                )
+
+                self._task_access_service.verify_new_aliases(
+                    community,
+                    task,
+                    current_aliases,
+                    new_aliases,
+                    self._task_access_service.get_loaded_first_by_any_syn(
+                        list_syn_to_task, new_aliases, task.task_id
+                    ),
+                )
+
+                for alias in current_aliases:
+                    del list_syn_to_task[alias]
+
+                for alias in new_aliases:
+                    list_syn_to_task[alias] = task
+
+                id_to_aliases[task.task_id] = new_aliases
+                edited[task.task_id] = task
+
+        return PreparedBulkEditTaskAliases(
+            tuple((task, id_to_aliases[task_id]) for task_id, task in edited.items())
+        )
+
     def _get_lists(
         self, list_names: t.Collection[ListNameStr], rank: CommunityRank
     ) -> tuple[CommunityEntity, dict[ListNameStr | DEFAULT, ListEntity], set[ListID]]:
@@ -540,6 +588,7 @@ class TaskQueryService:
 class TaskAccessService:
     _task_repository: TaskRepository
 
+    _edit_mode_service: EditModeService
     _list_access_service: ListAccessService
     _strs_service: StrsService
 
@@ -594,13 +643,14 @@ class TaskAccessService:
         self,
         syn_to_task: t.Mapping[FieldSlotStr, TaskEntity],
         syns: t.Iterable[FieldSlotStr],
+        exclude_task_id: TaskID | None,
     ) -> tuple[TaskEntity, FieldSlotStr] | None:
         """Like `TaskRepository.get_first_by_list_id_and_any_syn`."""
 
         for syn in syns:
             task = syn_to_task.get(syn)
 
-            if task is not None:
+            if task is not None and task.task_id != exclude_task_id:
                 return (task, syn)
 
         return None
@@ -660,6 +710,52 @@ class TaskAccessService:
                     existing_task, new_name, existing_task.name != existing_syn, False
                 )
 
+    def get_new_aliases(
+        self,
+        edit_mode: AliasEditMode,
+        current_aliases: tuple[FieldSlotStr, ...],
+        new_aliases: tuple[FieldSlotStr, ...],
+    ) -> tuple[FieldSlotStr, ...]:
+        """All aliases a task ends up with after the edit."""
+
+        self._strs_service.validate_unique_aliases(new_aliases, Concept.TASK)
+
+        return self._edit_mode_service.handle_alias_edit(
+            edit_mode, current_aliases, new_aliases, Concept.TASK
+        )
+
+    def verify_new_aliases(
+        self,
+        community: CommunityEntity,
+        task: TaskEntity,
+        current_aliases: tuple[FieldSlotStr, ...],
+        new_aliases: tuple[FieldSlotStr, ...],
+        existing_task_and_syn: tuple[TaskEntity, FieldSlotStr] | None,
+    ) -> None:
+        """`existing_task_and_syn` is the first other task with one of the aliases."""
+
+        # If aliases exactly equal to existing ones (including order even tho technically unimportant)
+        if FieldSlotStr.sequence_real_equals(current_aliases, new_aliases):
+            raise AliasesDidNotChange(task, new_aliases)
+
+        if len(new_aliases) > community.limits.field_slot_count_max:
+            raise AliasCountLimitSurpassed(
+                community.limits.field_slot_count_max, task.name, new_aliases
+            )
+
+        # Check if name collision with current task
+        for alias in new_aliases:
+            if alias == task.name:
+                raise SynAlreadyTaken(task, alias, False, True)
+
+        # Check syn collision for other tasks (collisions with aliases of current task are allowed)
+        if existing_task_and_syn is not None:
+            existing_task, existing_syn = existing_task_and_syn
+
+            raise SynAlreadyTaken(
+                existing_task, existing_syn, existing_task.name != existing_syn, True
+            )
+
     def get_convenient(
         self,
         community_name: CommunityNameStr | DEFAULT,
@@ -680,15 +776,22 @@ class TaskAccessService:
 
 
 def _split_syn_to_task(
-    syn_to_task: t.Mapping[FieldSlotStr, TaskEntity],
-) -> tuple[dict[FieldSlotStr, TaskID], dict[TaskID, TaskEntity]]:
-    """Split so a renamed task only has to be replaced once."""
+    syn_to_task: t.Mapping[ListID, t.Mapping[FieldSlotStr, TaskEntity]],
+    list_ids: t.Collection[ListID],
+) -> tuple[
+    dict[ListID, dict[FieldSlotStr, TaskID]], dict[ListID, dict[TaskID, TaskEntity]]
+]:
+    """Split per list, so a renamed task only has to be replaced once."""
 
-    syn_to_task_id: dict[FieldSlotStr, TaskID] = {}
-    id_to_task: dict[TaskID, TaskEntity] = {}
+    syn_to_task_id: dict[ListID, dict[FieldSlotStr, TaskID]] = {}
+    id_to_task: dict[ListID, dict[TaskID, TaskEntity]] = {}
 
-    for syn, task in syn_to_task.items():
-        syn_to_task_id[syn] = task.task_id
-        id_to_task[task.task_id] = task
+    for list_id in list_ids:
+        syn_to_task_id[list_id] = {}
+        id_to_task[list_id] = {}
+
+        for syn, task in syn_to_task.get(list_id, {}).items():
+            syn_to_task_id[list_id][syn] = task.task_id
+            id_to_task[list_id][task.task_id] = task
 
     return syn_to_task_id, id_to_task

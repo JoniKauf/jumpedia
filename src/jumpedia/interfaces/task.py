@@ -311,6 +311,36 @@ class TaskInterface(
             lambda prepared: t"{F.string(str(len(prepared.task_id_to_new_name)), embedded=False)} {F.format(Concept.TASK, plural=True)} were renamed successfully!",
         )
 
+    @bulk_group.command(name="edit_aliases")
+    @with_context()
+    async def bulk_edit_aliases(
+        self,
+        ctx: CommandContext,
+        task_name_file: discord.Attachment,
+        new_aliases_dsl_sequence_file: discord.Attachment,
+        list_name_file: discord.Attachment,
+        edit_mode: AliasEditModeInterfaceEnum,
+    ) -> None:
+        task_names = await bindings.bulk.column(
+            *expr.expr_eval(t"{task_name_file}"), FieldSlotStr
+        )
+        lines = bindings.bulk.rows(
+            task_names,
+            await bindings.bulk.column(*expr.expr_eval(t"{new_aliases_dsl_sequence_file}"), bindings.sequence.task_aliases, task_names),
+            await bindings.bulk.column(*expr.expr_eval(t"{list_name_file}"), ListNameStr, task_names),
+        )
+
+        await _run_bulk(
+            ctx,
+            lambda: ctx.services.task_prepare.bulk_edit_aliases(
+                AliasEditMode(edit_mode.value), lines
+            ),
+            ctx.services.task.bulk_edit_aliases,
+            lambda prepared: t"Are you sure you want to edit the aliases of {F.string(str(len(prepared.tasks)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
+            t"{F.format(Concept.TASK)} Aliases Edited",
+            lambda prepared: t"The aliases of {F.string(str(len(prepared.tasks)), embedded=False)} {F.format(Concept.TASK, plural=True)} were edited successfully!",
+        )
+
     @bulk_group.command(name="give")
     @with_context()
     async def bulk_give(

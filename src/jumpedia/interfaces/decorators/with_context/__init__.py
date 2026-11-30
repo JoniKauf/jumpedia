@@ -162,7 +162,7 @@ def _create_public_services_object(
         slot_type_service
     )
     task_access_service = TaskAccessService(
-        task_repository, list_access_service, strs_service
+        task_repository, edit_mode_service, list_access_service, strs_service
     )
     member_task_access_service = MemberTaskAccessService(
         member_task_repository, member_access_service, task_access_service
