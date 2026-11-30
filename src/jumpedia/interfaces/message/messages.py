@@ -37,6 +37,9 @@ async def error(
     file_line_text: str = ""
 
     if file_line is not None:
+        # A warning would look harmless, but the line stopped the whole bulk.
+        warning = False
+
         of_file = "" if file_line.option_name is None else f" of {formatting.embed(file_line.option_name)}"
         file_line_text = f"\n\nLine {file_line.index + 1}{of_file} ({formatting.embed(formatting.shorten(file_line.text))}) failed!"
 

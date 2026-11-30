@@ -256,16 +256,22 @@ class TaskInterface(
         aliases_dsl_sequence_file: discord.Attachment,
         field_mapping_dsl_file: discord.Attachment,
     ) -> None:
+        task_names = await bindings.bulk.column(
+            *expr.expr_eval(t"{task_name_file}"), FieldSlotStr
+        )
         lines = bindings.bulk.rows(
-            await bindings.bulk.column(*expr.expr_eval(t"{task_name_file}"), FieldSlotStr),
-            await bindings.bulk.column(*expr.expr_eval(t"{list_name_file}"), ListNameStr),
+            task_names,
+            await bindings.bulk.column(*expr.expr_eval(t"{list_name_file}"), ListNameStr, task_names),
             await bindings.bulk.column(
                 *expr.expr_eval(t"{aliases_dsl_sequence_file}"),
-                bindings.sequence.task_aliases,
+                # An empty line means no aliases, like "_".
+                lambda line: bindings.sequence.task_aliases(line) if line else (),
+                task_names,
             ),
             await bindings.bulk.column(
                 *expr.expr_eval(t"{field_mapping_dsl_file}"),
                 bindings.mapping.field_mapping,
+                task_names,
             ),
         )
 
@@ -273,7 +279,7 @@ class TaskInterface(
             ctx,
             lambda: ctx.services.task_prepare.bulk_create(lines),
             ctx.services.task.bulk_create,
-            t"Are you sure you want to create {F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
+            lambda _: t"Are you sure you want to create {F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
             t"{F.format(Concept.TASK, plural=True)} Created",
             lambda _: t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} were created successfully!",
         )
@@ -287,19 +293,22 @@ class TaskInterface(
         new_task_name_file: discord.Attachment,
         list_name_file: discord.Attachment,
     ) -> None:
+        task_names = await bindings.bulk.column(
+            *expr.expr_eval(t"{task_name_file}"), FieldSlotStr
+        )
         lines = bindings.bulk.rows(
-            await bindings.bulk.column(*expr.expr_eval(t"{task_name_file}"), FieldSlotStr),
-            await bindings.bulk.column(*expr.expr_eval(t"{new_task_name_file}"), FieldSlotStr),
-            await bindings.bulk.column(*expr.expr_eval(t"{list_name_file}"), ListNameStr),
+            task_names,
+            await bindings.bulk.column(*expr.expr_eval(t"{new_task_name_file}"), FieldSlotStr, task_names),
+            await bindings.bulk.column(*expr.expr_eval(t"{list_name_file}"), ListNameStr, task_names),
         )
 
         await _run_bulk(
             ctx,
             lambda: ctx.services.task_prepare.bulk_edit_name(lines),
             ctx.services.task.bulk_edit_name,
-            t"Are you sure you want to rename {F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
+            lambda prepared: t"Are you sure you want to rename {F.string(str(len(prepared.task_id_to_new_name)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
             t"{F.format(Concept.TASK)} Names Edited",
-            lambda _: t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} were renamed successfully!",
+            lambda prepared: t"{F.string(str(len(prepared.task_id_to_new_name)), embedded=False)} {F.format(Concept.TASK, plural=True)} were renamed successfully!",
         )
 
     @bulk_group.command(name="give")
@@ -332,7 +341,7 @@ class TaskInterface(
                 user_ref.user_ref(user), lines
             ),
             lambda prepared: ctx.services.member_task.bulk_give_to_user(prepared[0]),
-            t"Are you sure you want to give {F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
+            lambda _: t"Are you sure you want to give {F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
             t"{F.format(Concept.TASK, plural=True)} Given",
             lambda prepared: t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} have been given to the {F.full_mention(prepared[1])} successfully!",
         )
@@ -359,7 +368,7 @@ class TaskInterface(
                 user_ref.user_ref(user), lines
             ),
             lambda prepared: ctx.services.member_task.bulk_take_from_user(prepared[0]),
-            t"Are you sure you want to take {F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
+            lambda _: t"Are you sure you want to take {F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
             t"{F.format(Concept.TASK, plural=True)} Taken",
             lambda prepared: t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} have been taken from the {F.full_mention(prepared[1])} successfully!",
         )
@@ -474,20 +483,26 @@ async def _run_bulk[P](
     ctx: CommandContext,
     prepare: t.Callable[[], P],
     write: t.Callable[[P], object],
-    question: Template,
+    question: t.Callable[[P], Template],
     success_header: Template,
     success_body: t.Callable[[P], Template],
 ) -> None:
     """The steps every bulk command shares: every line is verified before the
-    confirmation, and written once confirmed.
+    confirmation, and again once confirmed, right before it is written.
     """
 
-    prepared = prepare()
-
-    message = await messages.bulk_confirmation(ctx.interaction, question)
+    message = await messages.bulk_confirmation(
+        ctx.interaction, question(prepare())
+    )
 
     if message is None:
         return
+
+    # A new transaction, so the second verification sees what others saved while
+    # the confirmation was open.
+    ctx.end_transaction()
+
+    prepared = prepare()
 
     write(prepared)
 

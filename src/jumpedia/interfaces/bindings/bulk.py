@@ -1,5 +1,5 @@
 import typing as t
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import discord
 
@@ -7,6 +7,8 @@ from jumpedia.domain.errors.business import (
     BusinessError,
     FileLineCountsDiffer,
     FileLineError,
+    FileNotUtf8,
+    FileTooBig,
     NoLinesInFile,
 )
 from jumpedia.domain.value_objects.string import Str
@@ -26,9 +28,14 @@ class Column[T]:
 
 
 async def column[T](
-    option_name: str, file: discord.Attachment, read_line: t.Callable[[str], T]
+    option_name: str,
+    file: discord.Attachment,
+    read_line: t.Callable[[str], T],
+    like: Column[t.Any] | None = None,
 ) -> Column[T]:
-    return _column(option_name, (await attachment.text(file)).splitlines(), read_line)
+    """Without `like` it is the first file, which decides how many lines there are."""
+
+    return _column(option_name, await _lines(option_name, file, like), read_line)
 
 
 async def optional_column[T, D](
@@ -45,12 +52,39 @@ async def optional_column[T, D](
     if file is None:
         return Column("", (), (default,) * len(like.values))
 
-    lines = (await attachment.text(file)).splitlines()
+    lines = await _lines(option_name, file, like)
     lines += [""] * (len(like.values) - len(lines))
 
     return _column(
         option_name, lines, lambda line: read_line(line) if line else default
     )
+
+
+async def _lines(
+    option_name: str, file: discord.Attachment, like: Column[t.Any] | None
+) -> list[str]:
+    """Empty lines at the end are left out, but only past the line count of `like`,
+    so an empty last line that belongs to a task still counts.
+    """
+
+    try:
+        text = await attachment.text(file)
+    except (FileTooBig, FileNotUtf8) as e:
+        raise replace(e, option_name=option_name) from e
+
+    lines = text.splitlines()
+    count: int = 0 if like is None else len(like.values)
+
+    # Editors show a line break at the very end as one more, empty line. It only
+    # counts as the last line of a task if exactly that line is missing, so a file
+    # that is shorter than that still fails with its line count.
+    if text.endswith(("\n", "\r")) and len(lines) + 1 == count:
+        lines.append("")
+
+    while len(lines) > count and not lines[-1].strip():
+        lines.pop()
+
+    return lines
 
 
 def _column[T](

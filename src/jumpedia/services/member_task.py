@@ -8,10 +8,12 @@ from jumpedia.domain.entities.member import MemberEntity
 from jumpedia.domain.entities.member_task import MemberTaskEntity
 from jumpedia.domain.entities.task import TaskEntity
 from jumpedia.domain.enums.attribute import AttributeKind, AttributeType
+from jumpedia.domain.enums.concept import Concept
 from jumpedia.domain.enums.edit_mode import FieldMappingEditMode
 from jumpedia.domain.errors.business import (
     MemberAlreadyHasTask,
     MemberDoesNotHaveTask,
+    SynsNotUnique,
 )
 from jumpedia.domain.sentinels.default import DEFAULT
 from jumpedia.domain.typing.attribute import (
@@ -303,13 +305,14 @@ class MemberTaskPrepareService:
                 list_ids, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
             )
         )
-        # The tasks the member already has, and the tasks of earlier lines
         owned_task_ids: set[TaskID] = {
             task.task_id
             for task in self._member_task_repository.get_member_tasks_and_tasks_by_list_ids_and_member_id(
                 list_ids, target_member.member_id
             ).values()
         }
+        # The tasks of earlier lines
+        given_task_ids: set[TaskID] = set()
 
         verified: list[
             tuple[TaskEntity, FrozenFieldMappingEntityToStrings[AnyAttributeTypeT]]
@@ -325,9 +328,12 @@ class MemberTaskPrepareService:
                     syn_to_task.get(lst.list_id, {}), task_syn
                 )
 
+                if task.task_id in given_task_ids:
+                    raise SynsNotUnique(Concept.TASK, task_syn)
+
                 _ensure_not_given(target_member, task, task.task_id in owned_task_ids)
 
-                owned_task_ids.add(task.task_id)
+                given_task_ids.add(task.task_id)
 
                 ufm = self._field_mapping_build_service.build_raw(
                     user_field_mapping,
@@ -362,6 +368,9 @@ class MemberTaskPrepareService:
             ).items()
         }
 
+        # The tasks of earlier lines
+        taken_task_ids: set[TaskID] = set()
+
         to_delete: list[MemberTaskEntity] = []
 
         # --- Verify Every Line --- #
@@ -374,10 +383,13 @@ class MemberTaskPrepareService:
                     syn_to_task.get(lst.list_id, {}), task_syn
                 )
 
-                # Popped, so a task on a later line counts as already taken
+                if task.task_id in taken_task_ids:
+                    raise SynsNotUnique(Concept.TASK, task_syn)
+
+                taken_task_ids.add(task.task_id)
                 to_delete.append(
                     _ensure_given(
-                        target_member, task_id_to_member_task.pop(task.task_id, None)
+                        target_member, task_id_to_member_task.get(task.task_id)
                     )
                 )
 

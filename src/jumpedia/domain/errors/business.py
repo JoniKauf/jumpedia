@@ -145,11 +145,14 @@ class StrTooLong(BusinessError):
 class FileTooBig(BusinessError):
     size: int
     limit: int
+    # The option of the file, if the command takes more than one file.
+    option_name: str | None = None
 
 
 @dataclass()
 class FileNotUtf8(BusinessError):
-    pass
+    # The option of the file, if the command takes more than one file.
+    option_name: str | None = None
 
 
 # --- No Difference --- #

@@ -1,3 +1,4 @@
+import typing as t
 from dataclasses import dataclass
 
 import discord
@@ -51,3 +52,6 @@ class PublicServices:
 class CommandContext:
     services: PublicServices
     interaction: discord.Interaction
+    # Saves what was changed so far and starts a new transaction, whose reads see
+    # what others saved in the meantime.
+    end_transaction: t.Callable[[], None]

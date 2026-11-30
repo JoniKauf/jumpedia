@@ -412,6 +412,7 @@ def with_context[T: BaseInterface, **P]() -> t.Callable[
                         CommandContext(
                             services,
                             interaction,
+                            session.commit,
                         ),
                         *args,
                         **kwargs,

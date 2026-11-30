@@ -59,6 +59,14 @@ from jumpedia.interfaces.message.formattable import FormattableForms
 from jumpedia.interfaces.message.formatting import F
 
 
+def _file_of(option_name: str | None) -> Template:
+    return (
+        t"The specified file"
+        if option_name is None
+        else t"The file of {F.string(option_name)}"
+    )
+
+
 async def handle_domain_error(
     interaction: discord.Interaction,
     e: AnyBusinessErrorT,
@@ -162,7 +170,8 @@ async def handle_domain_error(
             await messages.error(
                 interaction,
                 t"File Too Big",
-                t"The specified file has a size of {F.string(str(e.size))} bytes, which exceeds the maximum allowed size of {F.string(str(e.limit))} bytes!",
+                _file_of(e.option_name)
+                + t" has a size of {F.string(str(e.size))} bytes, which exceeds the maximum allowed size of {F.string(str(e.limit))} bytes!",
                 file_line=file_line,
             )
 
@@ -170,7 +179,7 @@ async def handle_domain_error(
             await messages.error(
                 interaction,
                 t"File Not UTF-8",
-                t"The specified file is not a UTF-8 encoded text file!",
+                _file_of(e.option_name) + t" is not a UTF-8 encoded text file!",
                 file_line=file_line,
             )
 
