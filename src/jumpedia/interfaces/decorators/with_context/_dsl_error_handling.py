@@ -3,6 +3,7 @@ from string.templatelib import Template
 
 import discord
 
+from jumpedia.interfaces.decorators.with_context.file_line import FileLine
 from jumpedia.interfaces.dsls.core.errors.eval import (
     AnyEvalErrorT,
     EmptyAfterNonEqualityOperator,
@@ -63,7 +64,7 @@ def _highlight_error(s: str, span: Span) -> Template:
 async def handle_lex_error(
     interaction: discord.Interaction,
     e: AnyLexErrorT,
-    file_line: tuple[int, str, str | None] | None = None,
+    file_line: FileLine | None = None,
 ) -> None:
     match e:
         case InvalidEscape():
@@ -114,7 +115,7 @@ async def handle_lex_error(
 async def handle_parse_error(
     interaction: discord.Interaction,
     e: AnyParseErrorT,
-    file_line: tuple[int, str, str | None] | None = None,
+    file_line: FileLine | None = None,
 ) -> None:
     match e:
         case UnexpectedToken():
@@ -152,7 +153,7 @@ async def handle_parse_error(
 async def handle_eval_error(
     interaction: discord.Interaction,
     e: AnyEvalErrorT,
-    file_line: tuple[int, str, str | None] | None = None,
+    file_line: FileLine | None = None,
 ) -> None:
     match e:
         case UnexpectedNode():

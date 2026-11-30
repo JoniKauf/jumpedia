@@ -7,7 +7,7 @@ from jumpedia.services.dtos.bulk import BulkLine
 
 
 @contextmanager
-def blame(line: BulkLine[t.Any]) -> t.Generator[None, None, None]:
+def blame(line: BulkLine[*tuple[t.Any, ...]]) -> t.Generator[None, None, None]:
     """Business errors raised inside are shown as errors of this line."""
 
     index, text = line.file_line

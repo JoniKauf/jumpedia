@@ -155,7 +155,7 @@ class MemberTaskService:
 
         del actor_member, target_user
 
-        member_task = _given_or_raise(
+        member_task = _ensure_given(
             target_member,
             self._member_task_repository.get_by_member_id_and_task_id(
                 target_member.member_id, task.task_id
@@ -284,9 +284,7 @@ class MemberTaskPrepareService:
     def bulk_give_to_user(
         self,
         target_user: UserRef | DEFAULT,
-        lines: t.Sequence[
-            BulkLine[tuple[FieldSlotStr, RawFieldMappingT, ListNameStr | DEFAULT]]
-        ],
+        lines: t.Sequence[BulkLine[FieldSlotStr, RawFieldMappingT, ListNameStr | DEFAULT]]
     ) -> tuple[PreparedBulkGiveTasks, MemberEntity]:
         ATTRIBUTE_TYPES: t.Final = AttributeType.USER.as_set()
         ATTRIBUTE_KINDS: t.Final = AttributeKind.NONE_KINDED
@@ -349,7 +347,7 @@ class MemberTaskPrepareService:
     def bulk_take_from_user(
         self,
         target_user: UserRef | DEFAULT,
-        lines: t.Sequence[BulkLine[tuple[FieldSlotStr, ListNameStr | DEFAULT]]],
+        lines: t.Sequence[BulkLine[FieldSlotStr, ListNameStr | DEFAULT]],
     ) -> tuple[PreparedBulkTakeTasks, MemberEntity]:
         # --- Get Data --- #
         _, target_member, lists, list_ids = self._get_lists(
@@ -378,7 +376,7 @@ class MemberTaskPrepareService:
 
                 # Popped, so a task on a later line counts as already taken
                 to_delete.append(
-                    _given_or_raise(
+                    _ensure_given(
                         target_member, task_id_to_member_task.pop(task.task_id, None)
                     )
                 )
@@ -514,16 +512,16 @@ class MemberTaskAccessService:
 def _ensure_not_given(
     target_member: MemberEntity, task: TaskEntity, already_given: bool
 ) -> None:
-    """For /task give and /task bulk give."""
+    """Ensure a user doesn't have a task, otherwise raise."""
 
     if already_given:
         raise MemberAlreadyHasTask(target_member, task)
 
 
-def _given_or_raise(
+def _ensure_given(
     target_member: MemberEntity, member_task: MemberTaskEntity | None
 ) -> MemberTaskEntity:
-    """For /task take and /task bulk take."""
+    """Ensure a user does have a task, otherwise raise."""
 
     if member_task is None:
         raise MemberDoesNotHaveTask(target_member)

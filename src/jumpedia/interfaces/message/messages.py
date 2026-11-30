@@ -10,6 +10,7 @@ import discord
 from jumpedia.domain.errors.business import ApiUnreachable
 from jumpedia.domain.value_objects.string import Str
 from jumpedia.infrastructure import paste
+from jumpedia.interfaces.decorators.with_context import FileLine
 from jumpedia.interfaces.message import formatting, layout, views
 from jumpedia.interfaces.message.formattable import FormattableT
 from jumpedia.interfaces.message.formatting import F, mentionable_to_formattable
@@ -31,14 +32,13 @@ async def error(
     documentation: t.Sequence[str] = (),
     warning: bool = False,
     send_kwargs: SendKwargsT = {},
-    file_line: tuple[int, str, str | None] | None = None,
+    file_line: FileLine | None = None,
 ) -> None:
     file_line_text: str = ""
 
     if file_line is not None:
-        index, line, option_name = file_line
-        of_file = "" if option_name is None else f" of {formatting.embed(option_name)}"
-        file_line_text = f"\n\nLine {index + 1}{of_file} ({formatting.embed(formatting.shorten(line))}) failed, so nothing of the files was saved!"
+        of_file = "" if file_line.option_name is None else f" of {formatting.embed(file_line.option_name)}"
+        file_line_text = f"\n\nLine {file_line.index + 1}{of_file} ({formatting.embed(formatting.shorten(file_line.text))}) failed!"
 
     header = header + (t"" if warning else t" Error")
     body = Template(

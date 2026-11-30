@@ -364,12 +364,10 @@ class TaskPrepareService:
         self,
         lines: t.Sequence[
             BulkLine[
-                tuple[
-                    FieldSlotStr,
-                    ListNameStr,
-                    tuple[FieldSlotStr, ...],
-                    RawFieldMappingT,
-                ]
+                FieldSlotStr,
+                ListNameStr,
+                tuple[FieldSlotStr, ...],
+                RawFieldMappingT,
             ]
         ],
     ) -> PreparedBulkCreateTasks:
@@ -442,7 +440,7 @@ class TaskPrepareService:
 
     def bulk_edit_name(
         self,
-        lines: t.Sequence[BulkLine[tuple[FieldSlotStr, FieldSlotStr, ListNameStr]]],
+        lines: t.Sequence[BulkLine[FieldSlotStr, FieldSlotStr, ListNameStr]],
     ) -> PreparedBulkEditTaskNames:
         # --- Get Data --- #
         _, lists, list_ids = self._get_lists(

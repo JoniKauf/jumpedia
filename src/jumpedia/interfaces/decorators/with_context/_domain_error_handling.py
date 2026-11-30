@@ -53,6 +53,7 @@ from jumpedia.domain.errors.business import (
     UserAlreadyHasRank,
 )
 from jumpedia.infrastructure import paste
+from jumpedia.interfaces.decorators.with_context.file_line import FileLine
 from jumpedia.interfaces.message import mentionable, messages
 from jumpedia.interfaces.message.formattable import FormattableForms
 from jumpedia.interfaces.message.formatting import F
@@ -61,7 +62,7 @@ from jumpedia.interfaces.message.formatting import F
 async def handle_domain_error(
     interaction: discord.Interaction,
     e: AnyBusinessErrorT,
-    file_line: tuple[int, str, str | None] | None = None,
+    file_line: FileLine | None = None,
 ) -> None:
     match e:
         case EmptyString():

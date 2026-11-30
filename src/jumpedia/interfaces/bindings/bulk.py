@@ -73,34 +73,34 @@ def _column[T](
 
 
 @t.overload
-def rows[A, B](a: Column[A], b: Column[B], /) -> tuple[BulkLine[tuple[A, B]], ...]: ...
+def rows[A, B](a: Column[A], b: Column[B], /) -> tuple[BulkLine[A, B], ...]: ...
 
 
 @t.overload
 def rows[A, B, C](
     a: Column[A], b: Column[B], c: Column[C], /
-) -> tuple[BulkLine[tuple[A, B, C]], ...]: ...
+) -> tuple[BulkLine[A, B, C], ...]: ...
 
 
 @t.overload
 def rows[A, B, C, D](
     a: Column[A], b: Column[B], c: Column[C], d: Column[D], /
-) -> tuple[BulkLine[tuple[A, B, C, D]], ...]: ...
+) -> tuple[BulkLine[A, B, C, D], ...]: ...
 
 
-def rows(*columns: Column[t.Any]) -> tuple[BulkLine[t.Any], ...]:
+def rows(column: Column[t.Any], /, *columns: Column[t.Any]) -> tuple[BulkLine[*tuple[t.Any, ...]], ...]:
     """Line n of every file becomes one line. The first file names the line in errors."""
+
+    columns = (column, *columns)
 
     files = tuple(c for c in columns if c.option_name)
 
     if len({len(c.values) for c in files}) > 1:
         raise FileLineCountsDiffer(tuple((c.option_name, len(c.values)) for c in files))
 
-    first = columns[0]
-
     return tuple(
         BulkLine((index, text), tuple(values))
         for index, (text, *values) in enumerate(
-            zip(first.texts, *(c.values for c in columns), strict=True)
+            zip(column.texts, *(c.values for c in columns), strict=True)
         )
     )

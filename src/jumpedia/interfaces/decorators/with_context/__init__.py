@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 import functools
 import types as ts
 import typing as t
@@ -24,6 +25,7 @@ from jumpedia.interfaces.decorators.with_context import (
     _domain_error_handling,
     _dsl_error_handling,
 )
+from jumpedia.interfaces.decorators.with_context.file_line import FileLine
 from jumpedia.interfaces.dsls.core.errors.base import AnyDslErrorT, DslError
 from jumpedia.interfaces.dsls.core.errors.eval import AnyEvalErrorT
 from jumpedia.interfaces.dsls.core.errors.lex import AnyLexErrorT
@@ -345,10 +347,12 @@ type FuncOut[T, **P] = t.Callable[
 ]
 
 
+
+
 async def _handle_error(
     interaction: discord.Interaction,
     e: Exception,
-    file_line: tuple[int, str, str | None] | None = None,
+    file_line: FileLine | None = None,
 ) -> None:
     if isinstance(e, t.get_args(AnyBusinessErrorT.__value__)):
         e = t.cast(AnyBusinessErrorT, e)
@@ -417,7 +421,7 @@ def with_context[T: BaseInterface, **P]() -> t.Callable[
                     await _handle_error(
                         interaction,
                         e.original,
-                        (e.line_index, e.line_text.raw, e.option_name),
+                        FileLine(e.line_index, e.line_text.raw, e.option_name),
                     )
 
                 except (*t.get_args(AnyBusinessErrorT.__value__), DslError) as e:
