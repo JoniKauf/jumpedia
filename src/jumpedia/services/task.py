@@ -22,11 +22,9 @@ from jumpedia.domain.errors.business import (
 )
 from jumpedia.domain.sentinels.default import DEFAULT
 from jumpedia.domain.typing.attribute import (
-    AttributeID,
     SlotTypeT,
     TaskAttributeTypeT,
 )
-from jumpedia.domain.typing.collection_entry import FrozenCollectionT
 from jumpedia.domain.typing.field_mapping import (
     FrozenFieldMappingEntityToStrings,
     RawFieldMappingT,
@@ -52,6 +50,7 @@ from jumpedia.services.dtos.task import (
     PreparedDeleteTask,
     TaskInfo,
 )
+from jumpedia.services.internal.bulk import blame
 
 lazy from jumpedia.services.internal.edit_mode import EditModeService
 lazy from jumpedia.services.internal.field_mapping import (
@@ -60,7 +59,7 @@ lazy from jumpedia.services.internal.field_mapping import (
 )
 lazy from jumpedia.services.internal.permission import PermissionService
 lazy from jumpedia.services.internal.strs import StrsService
-lazy from jumpedia.services.list import ListAccessService, ListCacheT
+lazy from jumpedia.services.list import ListAccessService
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -92,34 +91,17 @@ class TaskService:
         # --- Verify Rank --- #
         self._permission_service.ensure_community_rank(member, CommunityRank.HELPER)
 
-        # --- Verify Limit Of Count Not Exceeded --- #
-        task_count = self._task_repository.count_by_list(lst.list_id)
-
-        if task_count >= community.limits.list_task_count_max:
-            raise CountLimitReached(Concept.TASK, community.limits.list_task_count_max)
-
-        syns: tuple[FieldSlotStr, ...] = (task_name, *aliases)
-
-        if len(aliases) > community.limits.field_slot_count_max:
-            raise AliasCountLimitSurpassed(
-                community.limits.field_slot_count_max, task_name, tuple(aliases)
-            )
-
-        # --- Verify Syn Uniquness Across Each Other And Across All Tasks --- #
-        self._strs_service.validate_unique_syns(syns, Concept.TASK)
-
-        existing_same_syn = self._task_repository.get_first_by_list_id_and_any_syn(
-            lst.list_id, syns, None
+        # --- Verify Limits And Syn Uniqueness --- #
+        _verify_new_task(
+            self._strs_service,
+            community,
+            self._task_repository.count_by_list(lst.list_id),
+            task_name,
+            aliases,
+            lambda syns: self._task_repository.get_first_by_list_id_and_any_syn(
+                lst.list_id, syns, None
+            ),
         )
-
-        if existing_same_syn is not None:
-            colliding_task, colliding_syn = existing_same_syn
-
-            raise SynAlreadyTaken(
-                *existing_same_syn,
-                colliding_task.name != colliding_syn,
-                colliding_syn != task_name,
-            )
 
         # --- Validate And Create Task Attribute Value Mapping --- #
 
@@ -383,8 +365,8 @@ class TaskPrepareService:
     # --- Bulk --- #
     # Every line is verified before the confirmation, so it is never asked for files
     # that would fail. Each line is verified against the result of the lines before
-    # it. Every line names its own list, and each list is loaded once. TaskService
-    # writes the result once confirmed.
+    # it. All lists named in the files are loaded at once, before the first line.
+    # TaskService writes the result once confirmed.
 
     def bulk_create(
         self,
@@ -402,16 +384,26 @@ class TaskPrepareService:
         ATTRIBUTE_TYPES: t.Final = AttributeType.TASK.as_set()
         ATTRIBUTE_KINDS: t.Final = AttributeKind.NONE_KINDED
 
-        lists: ListCacheT = {}
-        # Per list: its tasks, its count of tasks and its attributes
-        syn_to_task: dict[ListID, dict[FieldSlotStr, TaskEntity]] = {}
-        task_count: dict[ListID, int] = {}
-        syn_to_attr: dict[
-            ListID, t.Mapping[AttributeSynStr, AttributeEntity[TaskAttributeTypeT]]
-        ] = {}
-        attr_id_to_collection: dict[
-            ListID, t.Mapping[AttributeID, FrozenCollectionT]
-        ] = {}
+        # --- Get Data --- #
+        community, member, lists = self._list_access_service.get_convenient_many(
+            {line.value[1] for line in lines}
+        )
+
+        self._permission_service.ensure_community_rank(member, CommunityRank.HELPER)
+
+        list_ids: set[ListID] = {lst.list_id for lst in lists.values()}
+
+        syn_to_task = self._task_repository.get_syn_to_task_by_list_ids(list_ids)
+        task_count = self._task_repository.count_by_lists(list_ids)
+        syn_to_attr = self._attribute_repository.get_syn_to_attribute_by_list_ids(
+            list_ids, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
+        )
+        attr_id_to_collection = (
+            self._collection_entry_repository.get_grouped_collections_by_list_ids(
+                list_ids, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
+            )
+        )
+
         # Per list: the names and aliases of the tasks of earlier lines
         new_syns: dict[ListID, set[FieldSlotStr]] = {}
 
@@ -424,75 +416,38 @@ class TaskPrepareService:
             ]
         ] = []
 
+        # --- Verify Every Line --- #
         for line in lines:
-            with line.blame():
+            with blame(line):
                 task_name, list_name, aliases, field_mapping = line.value
 
-                community, member, lst = (
-                    self._list_access_service.get_convenient_cached(lists, list_name)
+                lst = self._list_access_service.get_named_or_raise(lists, list_name)
+                list_syn_to_task = syn_to_task.get(lst.list_id, {})
+                list_new_syns = new_syns.setdefault(lst.list_id, set())
+
+                _verify_new_task(
+                    self._strs_service,
+                    community,
+                    task_count.get(lst.list_id, 0),
+                    task_name,
+                    aliases,
+                    lambda syns: _get_first_by_any_syn(list_syn_to_task, syns),
                 )
 
-                if lst.list_id not in syn_to_task:
-                    self._permission_service.ensure_community_rank(
-                        member, CommunityRank.HELPER
-                    )
-
-                    syn_to_task[lst.list_id] = (
-                        self._task_repository.get_syn_to_task_by_list_id(lst.list_id)
-                    )
-                    task_count[lst.list_id] = self._task_repository.count_by_list(
-                        lst.list_id
-                    )
-                    new_syns[lst.list_id] = set()
-                    syn_to_attr[lst.list_id] = (
-                        self._attribute_repository.get_syn_to_attribute_by_list_id(
-                            lst.list_id, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
-                        )
-                    )
-                    attr_id_to_collection[lst.list_id] = (
-                        self._collection_entry_repository.get_grouped_collections_by_list_id(
-                            lst.list_id, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
-                        )
-                    )
-
-                if task_count[lst.list_id] >= community.limits.list_task_count_max:
-                    raise CountLimitReached(
-                        Concept.TASK, community.limits.list_task_count_max
-                    )
-
-                if len(aliases) > community.limits.field_slot_count_max:
-                    raise AliasCountLimitSurpassed(
-                        community.limits.field_slot_count_max, task_name, aliases
-                    )
-
-                syns: tuple[FieldSlotStr, ...] = (task_name, *aliases)
-
-                self._strs_service.validate_unique_syns(syns, Concept.TASK)
-
-                for syn in syns:
-                    colliding_task = syn_to_task[lst.list_id].get(syn)
-
-                    if colliding_task is not None:
-                        raise SynAlreadyTaken(
-                            colliding_task,
-                            syn,
-                            colliding_task.name != syn,
-                            syn != task_name,
-                        )
-
+                for syn in (task_name, *aliases):
                     # Taken by a task of an earlier line
-                    if syn in new_syns[lst.list_id]:
+                    if syn in list_new_syns:
                         raise SynsNotUnique(Concept.TASK, syn)
 
-                new_syns[lst.list_id].update(syns)
+                list_new_syns.update((task_name, *aliases))
 
                 fm = self._field_mapping_build_service.build_raw(
                     field_mapping,
-                    syn_to_attr[lst.list_id],
-                    attr_id_to_collection[lst.list_id],
+                    syn_to_attr.get(lst.list_id, frozendict()),
+                    attr_id_to_collection,
                 )
 
-                task_count[lst.list_id] += 1
+                task_count[lst.list_id] = task_count.get(lst.list_id, 0) + 1
                 verified.append((lst.list_id, task_name, aliases, fm))
 
         return PreparedBulkCreateTasks(tuple(verified))
@@ -563,3 +518,55 @@ class TaskAccessService:
         )
 
         return (community, member, lst, task)
+
+
+def _verify_new_task(
+    strs_service: StrsService,
+    community: CommunityEntity,
+    task_count: int,
+    task_name: FieldSlotStr,
+    aliases: t.Sequence[FieldSlotStr],
+    get_first_by_any_syn: t.Callable[
+        [tuple[FieldSlotStr, ...]], tuple[TaskEntity, FieldSlotStr] | None
+    ],
+) -> None:
+    """Every check a new task has to pass, for /task create and /task bulk create."""
+
+    # --- Verify Limit Of Count Not Exceeded --- #
+    if task_count >= community.limits.list_task_count_max:
+        raise CountLimitReached(Concept.TASK, community.limits.list_task_count_max)
+
+    syns: tuple[FieldSlotStr, ...] = (task_name, *aliases)
+
+    if len(aliases) > community.limits.field_slot_count_max:
+        raise AliasCountLimitSurpassed(
+            community.limits.field_slot_count_max, task_name, tuple(aliases)
+        )
+
+    # --- Verify Syn Uniquness Across Each Other And Across All Tasks --- #
+    strs_service.validate_unique_syns(syns, Concept.TASK)
+
+    existing_same_syn = get_first_by_any_syn(syns)
+
+    if existing_same_syn is not None:
+        colliding_task, colliding_syn = existing_same_syn
+
+        raise SynAlreadyTaken(
+            *existing_same_syn,
+            colliding_task.name != colliding_syn,
+            colliding_syn != task_name,
+        )
+
+
+def _get_first_by_any_syn(
+    syn_to_task: t.Mapping[FieldSlotStr, TaskEntity], syns: t.Iterable[FieldSlotStr]
+) -> tuple[TaskEntity, FieldSlotStr] | None:
+    """Like `TaskRepository.get_first_by_list_id_and_any_syn`, on loaded tasks."""
+
+    for syn in syns:
+        task = syn_to_task.get(syn)
+
+        if task is not None:
+            return (task, syn)
+
+    return None

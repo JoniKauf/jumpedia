@@ -18,12 +18,9 @@ from jumpedia.domain.errors.business import (
 from jumpedia.domain.sentinels.default import DEFAULT
 from jumpedia.domain.typing.attribute import (
     AnyAttributeTypeT,
-    AttributeID,
     SlotTypeT,
     TaskAttributeTypeT,
-    UserAttributeTypeT,
 )
-from jumpedia.domain.typing.collection_entry import FrozenCollectionT
 from jumpedia.domain.typing.community import CommunityID
 from jumpedia.domain.typing.field_mapping import (
     FrozenFieldMappingEntityToStrings,
@@ -53,12 +50,13 @@ from jumpedia.services.dtos.member_task import (
     PreparedBulkTakeTasks,
 )
 from jumpedia.services.dtos.user import UserRef
+from jumpedia.services.internal.bulk import blame
 
 lazy from jumpedia.services.internal.field_mapping import (
     FieldMappingBuildService,
     FieldMappingService,
 )
-lazy from jumpedia.services.list import ListAccessService, ListCacheT
+lazy from jumpedia.services.list import ListAccessService
 lazy from jumpedia.services.member import MemberAccessService
 lazy from jumpedia.services.task import TaskAccessService
 
@@ -93,14 +91,14 @@ class MemberTaskService:
 
         del actor_member, target_user
 
-        existing_member_task = (
+        _ensure_not_given(
+            target_member,
+            task,
             self._member_task_repository.get_by_member_id_and_task_id(
                 target_member.member_id, task.task_id
             )
+            is not None,
         )
-
-        if existing_member_task is not None:
-            raise MemberAlreadyHasTask(target_member, task)
 
         ATTRIBUTE_TYPES: t.Final = AttributeType.USER.as_set()
         ATTRIBUTE_KINDS: t.Final = AttributeKind.NONE_KINDED
@@ -159,16 +157,14 @@ class MemberTaskService:
 
         del actor_member, target_user
 
-        existing_target_member = (
+        member_task = _given_or_raise(
+            target_member,
             self._member_task_repository.get_by_member_id_and_task_id(
                 target_member.member_id, task.task_id
-            )
+            ),
         )
 
-        if existing_target_member is None:
-            raise MemberDoesNotHaveTask(target_member)
-
-        self._member_task_repository.delete(existing_target_member.member_task_id)
+        self._member_task_repository.delete(member_task.member_task_id)
 
         return target_member, task
 
@@ -283,7 +279,7 @@ class MemberTaskPrepareService:
     # --- Bulk --- #
     # Every line is verified before the confirmation, so it is never asked for files
     # that would fail. Each line is verified against the result of the lines before
-    # it. Every line names its own list, and each list is loaded once.
+    # it. All lists named in the files are loaded at once, before the first line.
     # MemberTaskService writes the result once confirmed.
 
     def bulk_give_to_user(
@@ -293,66 +289,57 @@ class MemberTaskPrepareService:
             BulkLine[tuple[FieldSlotStr, RawFieldMappingT, ListNameStr | DEFAULT]]
         ],
     ) -> tuple[PreparedBulkGiveTasks, MemberEntity]:
-        target_member, actor_member = self._get_target_member(target_user)
-
         ATTRIBUTE_TYPES: t.Final = AttributeType.USER.as_set()
         ATTRIBUTE_KINDS: t.Final = AttributeKind.NONE_KINDED
 
-        lists: ListCacheT = {}
-        # Per list: its tasks and its user attributes
-        syn_to_task: dict[ListID, t.Mapping[FieldSlotStr, TaskEntity]] = {}
-        syn_to_attr: dict[
-            ListID, t.Mapping[AttributeSynStr, AttributeEntity[UserAttributeTypeT]]
-        ] = {}
-        attr_id_to_collection: dict[
-            ListID, t.Mapping[AttributeID, FrozenCollectionT]
-        ] = {}
-        owned_task_ids: set[TaskID] = set()
+        # --- Get Data --- #
+        _, actor_member, lists = self._list_access_service.get_convenient_many(
+            {line.value[2] for line in lines}
+        )
+
+        target_member = self._member_access_service.get_target_member_if_actor_member_is_permitted_to_act_for_others(
+            actor_member, target_user
+        )
+
+        list_ids: set[ListID] = {lst.list_id for lst in lists.values()}
+
+        syn_to_task = self._task_repository.get_syn_to_task_by_list_ids(list_ids)
+        syn_to_attr = self._attribute_repository.get_syn_to_attribute_by_list_ids(
+            list_ids, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
+        )
+        attr_id_to_collection = (
+            self._collection_entry_repository.get_grouped_collections_by_list_ids(
+                list_ids, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
+            )
+        )
+        # The tasks the member already has, and the tasks of earlier lines
+        owned_task_ids: set[TaskID] = {
+            task.task_id
+            for task in self._member_task_repository.get_member_tasks_and_tasks_by_list_ids_and_member_id(
+                list_ids, target_member.member_id
+            ).values()
+        }
 
         verified: list[
             tuple[TaskEntity, FrozenFieldMappingEntityToStrings[AnyAttributeTypeT]]
         ] = []
 
+        # --- Verify Every Line --- #
         for line in lines:
-            with line.blame():
+            with blame(line):
                 task_syn, user_field_mapping, list_name = line.value
 
-                _, _, lst = self._list_access_service.get_convenient_cached(
-                    lists, list_name
-                )
+                lst = self._list_access_service.get_named_or_raise(lists, list_name)
+                task = _get_by_syn_or_raise(syn_to_task.get(lst.list_id, {}), task_syn)
 
-                if lst.list_id not in syn_to_task:
-                    syn_to_task[lst.list_id] = (
-                        self._task_repository.get_syn_to_task_by_list_id(lst.list_id)
-                    )
-                    syn_to_attr[lst.list_id] = (
-                        self._attribute_repository.get_syn_to_attribute_by_list_id(
-                            lst.list_id, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
-                        )
-                    )
-                    attr_id_to_collection[lst.list_id] = (
-                        self._collection_entry_repository.get_grouped_collections_by_list_id(
-                            lst.list_id, ATTRIBUTE_TYPES, ATTRIBUTE_KINDS
-                        )
-                    )
-                    owned_task_ids.update(
-                        task.task_id
-                        for task in self._member_task_repository.get_member_tasks_and_tasks_by_list_id_and_member_id(
-                            lst.list_id, target_member.member_id
-                        ).values()
-                    )
-
-                task = _get_by_syn_or_raise(syn_to_task[lst.list_id], task_syn)
-
-                if task.task_id in owned_task_ids:
-                    raise MemberAlreadyHasTask(target_member, task)
+                _ensure_not_given(target_member, task, task.task_id in owned_task_ids)
 
                 owned_task_ids.add(task.task_id)
 
                 ufm = self._field_mapping_build_service.build_raw(
                     user_field_mapping,
-                    syn_to_attr[lst.list_id],
-                    attr_id_to_collection[lst.list_id],
+                    syn_to_attr.get(lst.list_id, frozendict()),
+                    attr_id_to_collection,
                 )
 
                 verified.append((task, ufm))
@@ -369,63 +356,47 @@ class MemberTaskPrepareService:
         target_user: UserRef | DEFAULT,
         lines: t.Sequence[BulkLine[tuple[FieldSlotStr, ListNameStr | DEFAULT]]],
     ) -> tuple[PreparedBulkTakeTasks, MemberEntity]:
-        target_member, _ = self._get_target_member(target_user)
+        # --- Get Data --- #
+        _, actor_member, lists = self._list_access_service.get_convenient_many(
+            {line.value[1] for line in lines}
+        )
 
-        lists: ListCacheT = {}
-        # Per list: its tasks
-        syn_to_task: dict[ListID, t.Mapping[FieldSlotStr, TaskEntity]] = {}
-        task_id_to_member_task: dict[TaskID, MemberTaskEntity] = {}
+        target_member = self._member_access_service.get_target_member_if_actor_member_is_permitted_to_act_for_others(
+            actor_member, target_user
+        )
+
+        list_ids: set[ListID] = {lst.list_id for lst in lists.values()}
+
+        syn_to_task = self._task_repository.get_syn_to_task_by_list_ids(list_ids)
+        task_id_to_member_task: dict[TaskID, MemberTaskEntity] = {
+            task.task_id: member_task
+            for member_task, task in self._member_task_repository.get_member_tasks_and_tasks_by_list_ids_and_member_id(
+                list_ids, target_member.member_id
+            ).items()
+        }
 
         to_delete: list[MemberTaskEntity] = []
 
+        # --- Verify Every Line --- #
         for line in lines:
-            with line.blame():
+            with blame(line):
                 task_syn, list_name = line.value
 
-                _, _, lst = self._list_access_service.get_convenient_cached(
-                    lists, list_name
-                )
-
-                if lst.list_id not in syn_to_task:
-                    syn_to_task[lst.list_id] = (
-                        self._task_repository.get_syn_to_task_by_list_id(lst.list_id)
-                    )
-                    task_id_to_member_task.update(
-                        (task.task_id, member_task)
-                        for member_task, task in self._member_task_repository.get_member_tasks_and_tasks_by_list_id_and_member_id(
-                            lst.list_id, target_member.member_id
-                        ).items()
-                    )
-
-                task = _get_by_syn_or_raise(syn_to_task[lst.list_id], task_syn)
+                lst = self._list_access_service.get_named_or_raise(lists, list_name)
+                task = _get_by_syn_or_raise(syn_to_task.get(lst.list_id, {}), task_syn)
 
                 # Popped, so a task on a later line counts as already taken
-                member_task = task_id_to_member_task.pop(task.task_id, None)
-
-                if member_task is None:
-                    raise MemberDoesNotHaveTask(target_member)
-
-                to_delete.append(member_task)
+                to_delete.append(
+                    _given_or_raise(
+                        target_member, task_id_to_member_task.pop(task.task_id, None)
+                    )
+                )
 
         return (
             PreparedBulkTakeTasks(
                 tuple(member_task.member_task_id for member_task in to_delete)
             ),
             target_member,
-        )
-
-    def _get_target_member(
-        self, target_user: UserRef | DEFAULT
-    ) -> tuple[MemberEntity, MemberEntity]:
-        """The member the files are for, and the member using the command."""
-
-        _, actor_member = self._member_access_service.get_convenient(DEFAULT)
-
-        return (
-            self._member_access_service.get_target_member_if_actor_member_is_permitted_to_act_for_others(
-                actor_member, target_user
-            ),
-            actor_member,
         )
 
 
@@ -529,3 +500,23 @@ def _get_by_syn_or_raise(
         raise NotFoundBySyn(Concept.TASK, syn)
 
     return task
+
+
+def _ensure_not_given(
+    target_member: MemberEntity, task: TaskEntity, already_given: bool
+) -> None:
+    """For /task give and /task bulk give."""
+
+    if already_given:
+        raise MemberAlreadyHasTask(target_member, task)
+
+
+def _given_or_raise(
+    target_member: MemberEntity, member_task: MemberTaskEntity | None
+) -> MemberTaskEntity:
+    """For /task take and /task bulk take."""
+
+    if member_task is None:
+        raise MemberDoesNotHaveTask(target_member)
+
+    return member_task

@@ -98,12 +98,21 @@ class MemberTaskRepository(BaseRepository):
         list_id: ListID,
         member_id: MemberID,
     ) -> frozendict[MemberTaskEntity, TaskEntity]:
+        return self.get_member_tasks_and_tasks_by_list_ids_and_member_id(
+            (list_id,), member_id
+        )
+
+    def get_member_tasks_and_tasks_by_list_ids_and_member_id(
+        self,
+        list_ids: t.Collection[ListID],
+        member_id: MemberID,
+    ) -> frozendict[MemberTaskEntity, TaskEntity]:
         stmt = (
             select(MemberTaskModel, TaskModel)
             .join(TaskModel, MemberTaskModel.task_id == TaskModel.task_id)
             .where(
                 MemberTaskModel.member_id == member_id,
-                MemberTaskModel.list_id == list_id,
+                MemberTaskModel.list_id.in_(list_ids),
             )
         )
 

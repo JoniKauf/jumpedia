@@ -1,3 +1,5 @@
+import typing as t
+
 import types as ts
 
 from sqlalchemy import func, select
@@ -42,12 +44,22 @@ class ListRepository(BaseRepository):
     def get_by_community_and_name(
         self, community_id: CommunityID, name: ListNameStr
     ) -> ListEntity | None:
+        return self.get_by_community_and_names(community_id, (name,)).get(name)
+
+    def get_by_community_and_names(
+        self, community_id: CommunityID, names: t.Collection[ListNameStr]
+    ) -> dict[ListNameStr, ListEntity]:
         stmt = select(ListModel).where(
             ListModel.community_id == community_id,
-            ListModel.name_hash == name.hash,
+            ListModel.name_hash.in_(name.hash for name in names),
         )
-        obj = self._session.scalar(stmt)
-        return None if obj is None else list_model_to_entity(obj)
+        res: dict[ListNameStr, ListEntity] = {}
+
+        for obj in self._session.scalars(stmt):
+            lst = list_model_to_entity(obj)
+            res[lst.name] = lst
+
+        return res
 
     def get_all_by_community(self, community_id: CommunityID) -> tuple[ListEntity, ...]:
         stmt = select(ListModel).where(ListModel.community_id == community_id)

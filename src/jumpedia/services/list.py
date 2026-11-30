@@ -1,3 +1,4 @@
+import typing as t
 from dataclasses import dataclass
 
 from jumpedia.domain.entities.community import CommunityEntity
@@ -27,11 +28,6 @@ lazy from jumpedia.services.community import CommunityAccessService
 lazy from jumpedia.services.dtos.list import ListInfo, ListSummary, PreparedDeleteList
 lazy from jumpedia.services.internal.permission import PermissionService
 lazy from jumpedia.services.member import MemberAccessService
-
-# The lists named in a bulk file, by the name they were named with.
-type ListCacheT = dict[
-    ListNameStr | DEFAULT, tuple[CommunityEntity, MemberEntity, ListEntity]
-]
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -228,12 +224,37 @@ class ListAccessService:
 
         return (community, member, lst)
 
-    def get_convenient_cached(
-        self, cache: ListCacheT, list_name: ListNameStr | DEFAULT
-    ) -> tuple[CommunityEntity, MemberEntity, ListEntity]:
-        """For bulk files, where many lines name the same list."""
+    def get_convenient_many(
+        self, list_names: t.Collection[ListNameStr | DEFAULT]
+    ) -> tuple[CommunityEntity, MemberEntity, dict[ListNameStr | DEFAULT, ListEntity]]:
+        """Every named list in one query. A name without a list is left out, so the
+        line naming it can fail with `get_named_or_raise`.
+        """
 
-        if list_name not in cache:
-            cache[list_name] = self.get_convenient(DEFAULT, list_name)
+        community, member = self._member_access_service.get_convenient(DEFAULT)
 
-        return cache[list_name]
+        res: dict[ListNameStr | DEFAULT, ListEntity] = {}
+
+        if DEFAULT in list_names:
+            res[DEFAULT] = self.get_by_priority(community, member)
+
+        res.update(
+            self._list_repository.get_by_community_and_names(
+                community.community_id,
+                tuple(name for name in list_names if name is not DEFAULT),
+            )
+        )
+
+        return (community, member, res)
+
+    def get_named_or_raise(
+        self,
+        lists: t.Mapping[ListNameStr | DEFAULT, ListEntity],
+        list_name: ListNameStr | DEFAULT,
+    ) -> ListEntity:
+        lst = lists.get(list_name)
+
+        if lst is None:
+            raise NotFoundByName(Concept.LIST, list_name)
+
+        return lst

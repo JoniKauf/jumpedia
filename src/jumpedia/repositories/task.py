@@ -70,12 +70,15 @@ class TaskRepository(BaseRepository):
         return tuple(task_model_to_entity(o) for o in objs)
 
     def count_by_list(self, list_id: ListID) -> int:
+        return self.count_by_lists((list_id,)).get(list_id, 0)
+
+    def count_by_lists(self, list_ids: t.Collection[ListID]) -> dict[ListID, int]:
         stmt = (
-            select(func.count())
-            .select_from(TaskModel)
-            .where(TaskModel.list_id == list_id)
+            select(TaskModel.list_id, func.count())
+            .where(TaskModel.list_id.in_(list_ids))
+            .group_by(TaskModel.list_id)
         )
-        return self._session.scalar(stmt) or 0
+        return dict(self._session.execute(stmt).tuples().all())
 
     def count_by_community(self, community_id: CommunityID) -> int:
         stmt = (
@@ -126,16 +129,22 @@ class TaskRepository(BaseRepository):
         self,
         list_id: ListID,
     ) -> dict[FieldSlotStr, TaskEntity]:
+        return self.get_syn_to_task_by_list_ids((list_id,)).get(list_id, {})
+
+    def get_syn_to_task_by_list_ids(
+        self,
+        list_ids: t.Collection[ListID],
+    ) -> dict[ListID, dict[FieldSlotStr, TaskEntity]]:
         stmt = (
             select(TaskModel, TaskAliasModel)
             .outerjoin(
                 TaskAliasModel,
                 TaskAliasModel.task_id == TaskModel.task_id,
             )
-            .where(TaskModel.list_id == list_id)
+            .where(TaskModel.list_id.in_(list_ids))
         )
 
-        res: dict[FieldSlotStr, TaskEntity] = {}
+        res: dict[ListID, dict[FieldSlotStr, TaskEntity]] = {}
         id_to_entity: dict[TaskID, TaskEntity] = {}
 
         for task_obj, alias_obj in self._session.execute(stmt):
@@ -143,14 +152,15 @@ class TaskRepository(BaseRepository):
             alias_obj: TaskAliasModel | None
 
             entity = id_to_entity.get(task_obj.task_id)
+            list_res = res.setdefault(task_obj.list_id, {})
 
             if entity is None:
                 entity = task_model_to_entity(task_obj)
                 id_to_entity[task_obj.task_id] = entity
-                res[entity.name] = entity
+                list_res[entity.name] = entity
 
             if alias_obj is not None:
-                res[
+                list_res[
                     FieldSlotStr._create_from_real_and_hash(
                         alias_obj.alias,
                         alias_obj.alias_hash,
