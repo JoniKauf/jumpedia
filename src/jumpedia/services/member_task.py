@@ -8,12 +8,10 @@ from jumpedia.domain.entities.member import MemberEntity
 from jumpedia.domain.entities.member_task import MemberTaskEntity
 from jumpedia.domain.entities.task import TaskEntity
 from jumpedia.domain.enums.attribute import AttributeKind, AttributeType
-from jumpedia.domain.enums.concept import Concept
 from jumpedia.domain.enums.edit_mode import FieldMappingEditMode
 from jumpedia.domain.errors.business import (
     MemberAlreadyHasTask,
     MemberDoesNotHaveTask,
-    NotFoundBySyn,
 )
 from jumpedia.domain.sentinels.default import DEFAULT
 from jumpedia.domain.typing.attribute import (
@@ -275,6 +273,7 @@ class MemberTaskPrepareService:
     _field_mapping_build_service: FieldMappingBuildService
     _list_access_service: ListAccessService
     _member_access_service: MemberAccessService
+    _task_access_service: TaskAccessService
 
     # --- Bulk --- #
     # Every line is verified before the confirmation, so it is never asked for files
@@ -293,15 +292,9 @@ class MemberTaskPrepareService:
         ATTRIBUTE_KINDS: t.Final = AttributeKind.NONE_KINDED
 
         # --- Get Data --- #
-        _, actor_member, lists = self._list_access_service.get_convenient_many(
-            {line.value[2] for line in lines}
+        actor_member, target_member, lists, list_ids = self._get_lists(
+            {line.value[2] for line in lines}, target_user
         )
-
-        target_member = self._member_access_service.get_target_member_if_actor_member_is_permitted_to_act_for_others(
-            actor_member, target_user
-        )
-
-        list_ids: set[ListID] = {lst.list_id for lst in lists.values()}
 
         syn_to_task = self._task_repository.get_syn_to_task_by_list_ids(list_ids)
         syn_to_attr = self._attribute_repository.get_syn_to_attribute_by_list_ids(
@@ -330,7 +323,9 @@ class MemberTaskPrepareService:
                 task_syn, user_field_mapping, list_name = line.value
 
                 lst = self._list_access_service.get_named_or_raise(lists, list_name)
-                task = _get_by_syn_or_raise(syn_to_task.get(lst.list_id, {}), task_syn)
+                task = self._task_access_service.get_loaded_by_syn_or_raise(
+                    syn_to_task.get(lst.list_id, {}), task_syn
+                )
 
                 _ensure_not_given(target_member, task, task.task_id in owned_task_ids)
 
@@ -357,15 +352,9 @@ class MemberTaskPrepareService:
         lines: t.Sequence[BulkLine[tuple[FieldSlotStr, ListNameStr | DEFAULT]]],
     ) -> tuple[PreparedBulkTakeTasks, MemberEntity]:
         # --- Get Data --- #
-        _, actor_member, lists = self._list_access_service.get_convenient_many(
-            {line.value[1] for line in lines}
+        _, target_member, lists, list_ids = self._get_lists(
+            {line.value[1] for line in lines}, target_user
         )
-
-        target_member = self._member_access_service.get_target_member_if_actor_member_is_permitted_to_act_for_others(
-            actor_member, target_user
-        )
-
-        list_ids: set[ListID] = {lst.list_id for lst in lists.values()}
 
         syn_to_task = self._task_repository.get_syn_to_task_by_list_ids(list_ids)
         task_id_to_member_task: dict[TaskID, MemberTaskEntity] = {
@@ -383,7 +372,9 @@ class MemberTaskPrepareService:
                 task_syn, list_name = line.value
 
                 lst = self._list_access_service.get_named_or_raise(lists, list_name)
-                task = _get_by_syn_or_raise(syn_to_task.get(lst.list_id, {}), task_syn)
+                task = self._task_access_service.get_loaded_by_syn_or_raise(
+                    syn_to_task.get(lst.list_id, {}), task_syn
+                )
 
                 # Popped, so a task on a later line counts as already taken
                 to_delete.append(
@@ -397,6 +388,35 @@ class MemberTaskPrepareService:
                 tuple(member_task.member_task_id for member_task in to_delete)
             ),
             target_member,
+        )
+
+    def _get_lists(
+        self,
+        list_names: t.Collection[ListNameStr | DEFAULT],
+        target_user: UserRef | DEFAULT,
+    ) -> tuple[
+        MemberEntity,
+        MemberEntity,
+        dict[ListNameStr | DEFAULT, ListEntity],
+        set[ListID],
+    ]:
+        """Every list named in the files, the member using the command and the member
+        the files are for.
+        """
+
+        _, actor_member, lists = self._list_access_service.get_convenient_many(
+            list_names
+        )
+
+        target_member = self._member_access_service.get_target_member_if_actor_member_is_permitted_to_act_for_others(
+            actor_member, target_user
+        )
+
+        return (
+            actor_member,
+            target_member,
+            lists,
+            {lst.list_id for lst in lists.values()},
         )
 
 
@@ -489,17 +509,6 @@ class MemberTaskAccessService:
                 target_user, community.community_id, task.task_id
             )
         )
-
-
-def _get_by_syn_or_raise(
-    syn_to_task: t.Mapping[FieldSlotStr, TaskEntity], syn: FieldSlotStr
-) -> TaskEntity:
-    task = syn_to_task.get(syn)
-
-    if task is None:
-        raise NotFoundBySyn(Concept.TASK, syn)
-
-    return task
 
 
 def _ensure_not_given(

@@ -159,7 +159,9 @@ def _create_public_services_object(
     field_mapping_transformation_service = FieldMappingTransformationService(
         slot_type_service
     )
-    task_access_service = TaskAccessService(task_repository, list_access_service)
+    task_access_service = TaskAccessService(
+        task_repository, list_access_service, strs_service
+    )
     member_task_access_service = MemberTaskAccessService(
         member_task_repository, member_access_service, task_access_service
     )
@@ -273,6 +275,7 @@ def _create_public_services_object(
         field_mapping_build_service,
         list_access_service,
         member_access_service,
+        task_access_service,
     )
     member_task_query_service = MemberTaskQueryService(field_mapping_service)
     server_service = ServerService(

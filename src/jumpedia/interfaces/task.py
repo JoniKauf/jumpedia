@@ -1,4 +1,5 @@
 import typing as t
+from string.templatelib import Template
 
 import discord
 from discord import app_commands
@@ -268,22 +269,13 @@ class TaskInterface(
             ),
         )
 
-        prepared = ctx.services.task_prepare.bulk_create(lines)
-
-        message = await messages.bulk_confirmation(
-            ctx.interaction,
+        await _run_bulk(
+            ctx,
+            lambda: ctx.services.task_prepare.bulk_create(lines),
+            ctx.services.task.bulk_create,
             t"Are you sure you want to create {F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
-        )
-
-        if message is None:
-            return
-
-        ctx.services.task.bulk_create(prepared)
-
-        await messages.bulk_success(
-            message,
             t"{F.format(Concept.TASK, plural=True)} Created",
-            t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} were created successfully!",
+            lambda _: t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} were created successfully!",
         )
 
     @bulk_group.command(name="edit_name")
@@ -301,22 +293,13 @@ class TaskInterface(
             await bindings.bulk.column(*expr.expr_eval(t"{list_name_file}"), ListNameStr),
         )
 
-        prepared = ctx.services.task_prepare.bulk_edit_name(lines)
-
-        message = await messages.bulk_confirmation(
-            ctx.interaction,
+        await _run_bulk(
+            ctx,
+            lambda: ctx.services.task_prepare.bulk_edit_name(lines),
+            ctx.services.task.bulk_edit_name,
             t"Are you sure you want to rename {F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
-        )
-
-        if message is None:
-            return
-
-        ctx.services.task.bulk_edit_name(prepared)
-
-        await messages.bulk_success(
-            message,
             t"{F.format(Concept.TASK)} Names Edited",
-            t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} were renamed successfully!",
+            lambda _: t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} were renamed successfully!",
         )
 
     @bulk_group.command(name="give")
@@ -343,24 +326,15 @@ class TaskInterface(
             await _list_name_column(list_name_file, task_syns),
         )
 
-        prepared, member = ctx.services.member_task_prepare.bulk_give_to_user(
-            user_ref.user_ref(user), lines
-        )
-
-        message = await messages.bulk_confirmation(
-            ctx.interaction,
+        await _run_bulk(
+            ctx,
+            lambda: ctx.services.member_task_prepare.bulk_give_to_user(
+                user_ref.user_ref(user), lines
+            ),
+            lambda prepared: ctx.services.member_task.bulk_give_to_user(prepared[0]),
             t"Are you sure you want to give {F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
-        )
-
-        if message is None:
-            return
-
-        ctx.services.member_task.bulk_give_to_user(prepared)
-
-        await messages.bulk_success(
-            message,
             t"{F.format(Concept.TASK, plural=True)} Given",
-            t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} have been given to the {F.full_mention(member)} successfully!",
+            lambda prepared: t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} have been given to the {F.full_mention(prepared[1])} successfully!",
         )
 
     @bulk_group.command(name="take")
@@ -379,24 +353,15 @@ class TaskInterface(
             task_syns, await _list_name_column(list_name_file, task_syns)
         )
 
-        prepared, member = ctx.services.member_task_prepare.bulk_take_from_user(
-            user_ref.user_ref(user), lines
-        )
-
-        message = await messages.bulk_confirmation(
-            ctx.interaction,
+        await _run_bulk(
+            ctx,
+            lambda: ctx.services.member_task_prepare.bulk_take_from_user(
+                user_ref.user_ref(user), lines
+            ),
+            lambda prepared: ctx.services.member_task.bulk_take_from_user(prepared[0]),
             t"Are you sure you want to take {F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
-        )
-
-        if message is None:
-            return
-
-        ctx.services.member_task.bulk_take_from_user(prepared)
-
-        await messages.bulk_success(
-            message,
             t"{F.format(Concept.TASK, plural=True)} Taken",
-            t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} have been taken from the {F.full_mention(member)} successfully!",
+            lambda prepared: t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} have been taken from the {F.full_mention(prepared[1])} successfully!",
         )
 
 
@@ -501,5 +466,29 @@ async def _list_name_column(
     """Like the optional list_name option, the selected or default list without it."""
 
     return await bindings.bulk.optional_column(
-        "list_name_file", list_name_file, ListNameStr, DEFAULT, like
+        *expr.expr_eval(t"{list_name_file}"), ListNameStr, DEFAULT, like
     )
+
+
+async def _run_bulk[P](
+    ctx: CommandContext,
+    prepare: t.Callable[[], P],
+    write: t.Callable[[P], object],
+    question: Template,
+    success_header: Template,
+    success_body: t.Callable[[P], Template],
+) -> None:
+    """The steps every bulk command shares: every line is verified before the
+    confirmation, and written once confirmed.
+    """
+
+    prepared = prepare()
+
+    message = await messages.bulk_confirmation(ctx.interaction, question)
+
+    if message is None:
+        return
+
+    write(prepared)
+
+    await messages.bulk_success(message, success_header, success_body(prepared))

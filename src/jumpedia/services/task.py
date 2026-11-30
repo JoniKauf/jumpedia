@@ -94,14 +94,13 @@ class TaskService:
         self._permission_service.ensure_community_rank(member, CommunityRank.HELPER)
 
         # --- Verify Limits And Syn Uniqueness --- #
-        _verify_new_task(
-            self._strs_service,
+        self._task_access_service.verify_new_task(
             community,
             self._task_repository.count_by_list(lst.list_id),
             task_name,
             aliases,
-            lambda syns: self._task_repository.get_first_by_list_id_and_any_syn(
-                lst.list_id, syns, None
+            self._task_repository.get_first_by_list_id_and_any_syn(
+                lst.list_id, (task_name, *aliases), None
             ),
         )
 
@@ -167,7 +166,7 @@ class TaskService:
 
         self._permission_service.ensure_community_rank(member, CommunityRank.MODERATOR)
 
-        _verify_new_name(
+        self._task_access_service.verify_new_name(
             task,
             new_name,
             self._task_repository.get_by_list_id_and_syn(lst.list_id, new_name),
@@ -378,13 +377,9 @@ class TaskPrepareService:
         ATTRIBUTE_KINDS: t.Final = AttributeKind.NONE_KINDED
 
         # --- Get Data --- #
-        community, member, lists = self._list_access_service.get_convenient_many(
-            {line.value[1] for line in lines}
+        community, lists, list_ids = self._get_lists(
+            {line.value[1] for line in lines}, CommunityRank.HELPER
         )
-
-        self._permission_service.ensure_community_rank(member, CommunityRank.HELPER)
-
-        list_ids: set[ListID] = {lst.list_id for lst in lists.values()}
 
         syn_to_task = self._task_repository.get_syn_to_task_by_list_ids(list_ids)
         task_count = self._task_repository.count_by_lists(list_ids)
@@ -415,16 +410,16 @@ class TaskPrepareService:
                 task_name, list_name, aliases, field_mapping = line.value
 
                 lst = self._list_access_service.get_named_or_raise(lists, list_name)
-                list_syn_to_task = syn_to_task.get(lst.list_id, {})
                 list_new_syns = new_syns.setdefault(lst.list_id, set())
 
-                _verify_new_task(
-                    self._strs_service,
+                self._task_access_service.verify_new_task(
                     community,
                     task_count.get(lst.list_id, 0),
                     task_name,
                     aliases,
-                    lambda syns: _get_first_by_any_syn(list_syn_to_task, syns),
+                    self._task_access_service.get_loaded_first_by_any_syn(
+                        syn_to_task.get(lst.list_id, {}), (task_name, *aliases)
+                    ),
                 )
 
                 for syn in (task_name, *aliases):
@@ -450,19 +445,20 @@ class TaskPrepareService:
         lines: t.Sequence[BulkLine[tuple[FieldSlotStr, FieldSlotStr, ListNameStr]]],
     ) -> PreparedBulkEditTaskNames:
         # --- Get Data --- #
-        _, member, lists = self._list_access_service.get_convenient_many(
-            {line.value[2] for line in lines}
+        _, lists, list_ids = self._get_lists(
+            {line.value[2] for line in lines}, CommunityRank.MODERATOR
         )
-
-        self._permission_service.ensure_community_rank(member, CommunityRank.MODERATOR)
 
         # Per list: its tasks as before the files
-        syn_to_task = self._task_repository.get_syn_to_task_by_list_ids(
-            {lst.list_id for lst in lists.values()}
-        )
+        syn_to_task = self._task_repository.get_syn_to_task_by_list_ids(list_ids)
         # Per list: its tasks as after the lines so far
         syn_to_task_id: dict[ListID, dict[FieldSlotStr, TaskID]] = {}
         id_to_task: dict[ListID, dict[TaskID, TaskEntity]] = {}
+
+        for list_id in list_ids:
+            syn_to_task_id[list_id], id_to_task[list_id] = _split_syn_to_task(
+                syn_to_task.get(list_id, {})
+            )
 
         task_id_to_new_name: dict[TaskID, FieldSlotStr] = {}
 
@@ -473,22 +469,16 @@ class TaskPrepareService:
 
                 lst = self._list_access_service.get_named_or_raise(lists, list_name)
                 list_syn_to_task = syn_to_task.get(lst.list_id, {})
-
-                if lst.list_id not in syn_to_task_id:
-                    syn_to_task_id[lst.list_id], id_to_task[lst.list_id] = (
-                        _split_syn_to_task(list_syn_to_task)
-                    )
-
                 list_syn_to_task_id = syn_to_task_id[lst.list_id]
                 list_id_to_task = id_to_task[lst.list_id]
 
-                task = _get_by_name_or_raise(
+                task = self._task_access_service.get_loaded_by_name_or_raise(
                     list_syn_to_task_id, list_id_to_task, task_name
                 )
 
                 existing_task_id = list_syn_to_task_id.get(new_name)
 
-                _verify_new_name(
+                self._task_access_service.verify_new_name(
                     task,
                     new_name,
                     (
@@ -511,6 +501,19 @@ class TaskPrepareService:
                 task_id_to_new_name[task.task_id] = new_name
 
         return PreparedBulkEditTaskNames(task_id_to_new_name)
+
+    def _get_lists(
+        self, list_names: t.Collection[ListNameStr], rank: CommunityRank
+    ) -> tuple[CommunityEntity, dict[ListNameStr | DEFAULT, ListEntity], set[ListID]]:
+        """Every list named in the files, after checking the rank the command needs."""
+
+        community, member, lists = self._list_access_service.get_convenient_many(
+            list_names
+        )
+
+        self._permission_service.ensure_community_rank(member, rank)
+
+        return (community, lists, {lst.list_id for lst in lists.values()})
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -540,6 +543,7 @@ class TaskAccessService:
     _task_repository: TaskRepository
 
     _list_access_service: ListAccessService
+    _strs_service: StrsService
 
     def get_by_list_and_name_or_raise(
         self, lst: ListEntity, name: FieldSlotStr
@@ -561,6 +565,103 @@ class TaskAccessService:
 
         return tup[0]
 
+    # --- Loaded --- #
+    # For bulk files, where every task of the lists is loaded once.
+
+    def get_loaded_by_name_or_raise(
+        self,
+        syn_to_task_id: t.Mapping[FieldSlotStr, TaskID],
+        id_to_task: t.Mapping[TaskID, TaskEntity],
+        name: FieldSlotStr,
+    ) -> TaskEntity:
+        task_id = syn_to_task_id.get(name)
+
+        # Only the name, not the aliases, like `get_by_list_and_name_or_raise`
+        if task_id is None or id_to_task[task_id].name != name:
+            raise NotFoundByName(Concept.TASK, name)
+
+        return id_to_task[task_id]
+
+    def get_loaded_by_syn_or_raise(
+        self, syn_to_task: t.Mapping[FieldSlotStr, TaskEntity], syn: FieldSlotStr
+    ) -> TaskEntity:
+        task = syn_to_task.get(syn)
+
+        if task is None:
+            raise NotFoundBySyn(Concept.TASK, syn)
+
+        return task
+
+    def get_loaded_first_by_any_syn(
+        self,
+        syn_to_task: t.Mapping[FieldSlotStr, TaskEntity],
+        syns: t.Iterable[FieldSlotStr],
+    ) -> tuple[TaskEntity, FieldSlotStr] | None:
+        """Like `TaskRepository.get_first_by_list_id_and_any_syn`."""
+
+        for syn in syns:
+            task = syn_to_task.get(syn)
+
+            if task is not None:
+                return (task, syn)
+
+        return None
+
+    # --- Verify --- #
+    # Every check shared by a single command and its bulk command.
+
+    def verify_new_task(
+        self,
+        community: CommunityEntity,
+        task_count: int,
+        task_name: FieldSlotStr,
+        aliases: t.Sequence[FieldSlotStr],
+        existing_same_syn: tuple[TaskEntity, FieldSlotStr] | None,
+    ) -> None:
+        # --- Verify Limit Of Count Not Exceeded --- #
+        if task_count >= community.limits.list_task_count_max:
+            raise CountLimitReached(Concept.TASK, community.limits.list_task_count_max)
+
+        syns: tuple[FieldSlotStr, ...] = (task_name, *aliases)
+
+        if len(aliases) > community.limits.field_slot_count_max:
+            raise AliasCountLimitSurpassed(
+                community.limits.field_slot_count_max, task_name, tuple(aliases)
+            )
+
+        # --- Verify Syn Uniquness Across Each Other And Across All Tasks --- #
+        self._strs_service.validate_unique_syns(syns, Concept.TASK)
+
+        if existing_same_syn is not None:
+            colliding_task, colliding_syn = existing_same_syn
+
+            raise SynAlreadyTaken(
+                *existing_same_syn,
+                colliding_task.name != colliding_syn,
+                colliding_syn != task_name,
+            )
+
+    def verify_new_name(
+        self,
+        task: TaskEntity,
+        new_name: FieldSlotStr,
+        existing_task_and_syn: tuple[TaskEntity, FieldSlotStr] | None,
+    ) -> None:
+        # Exactly equal (real matches, not just norm)
+        if task.name.real == new_name.real:
+            raise NewNameEqualToCurrent(task)
+
+        if existing_task_and_syn is not None:
+            existing_task, existing_syn = existing_task_and_syn
+
+            # False if the current task has the same name but with different casing
+            if not (
+                existing_task.task_id == task.task_id and task.name == existing_syn
+            ):
+                raise SynAlreadyTaken(
+                    existing_task, new_name, existing_task.name != existing_syn, False
+                )
+
     def get_convenient(
         self,
         community_name: CommunityNameStr | DEFAULT,
@@ -580,81 +681,6 @@ class TaskAccessService:
         return (community, member, lst, task)
 
 
-def _verify_new_task(
-    strs_service: StrsService,
-    community: CommunityEntity,
-    task_count: int,
-    task_name: FieldSlotStr,
-    aliases: t.Sequence[FieldSlotStr],
-    get_first_by_any_syn: t.Callable[
-        [tuple[FieldSlotStr, ...]], tuple[TaskEntity, FieldSlotStr] | None
-    ],
-) -> None:
-    """Every check a new task has to pass, for /task create and /task bulk create."""
-
-    # --- Verify Limit Of Count Not Exceeded --- #
-    if task_count >= community.limits.list_task_count_max:
-        raise CountLimitReached(Concept.TASK, community.limits.list_task_count_max)
-
-    syns: tuple[FieldSlotStr, ...] = (task_name, *aliases)
-
-    if len(aliases) > community.limits.field_slot_count_max:
-        raise AliasCountLimitSurpassed(
-            community.limits.field_slot_count_max, task_name, tuple(aliases)
-        )
-
-    # --- Verify Syn Uniquness Across Each Other And Across All Tasks --- #
-    strs_service.validate_unique_syns(syns, Concept.TASK)
-
-    existing_same_syn = get_first_by_any_syn(syns)
-
-    if existing_same_syn is not None:
-        colliding_task, colliding_syn = existing_same_syn
-
-        raise SynAlreadyTaken(
-            *existing_same_syn,
-            colliding_task.name != colliding_syn,
-            colliding_syn != task_name,
-        )
-
-
-def _get_first_by_any_syn(
-    syn_to_task: t.Mapping[FieldSlotStr, TaskEntity], syns: t.Iterable[FieldSlotStr]
-) -> tuple[TaskEntity, FieldSlotStr] | None:
-    """Like `TaskRepository.get_first_by_list_id_and_any_syn`, on loaded tasks."""
-
-    for syn in syns:
-        task = syn_to_task.get(syn)
-
-        if task is not None:
-            return (task, syn)
-
-    return None
-
-
-def _verify_new_name(
-    task: TaskEntity,
-    new_name: FieldSlotStr,
-    existing_task_and_syn: tuple[TaskEntity, FieldSlotStr] | None,
-) -> None:
-    """Every check a new task name has to pass, for /task edit name and
-    /task bulk edit_name.
-    """
-
-    # Exactly equal (real matches, not just norm)
-    if task.name.real == new_name.real:
-        raise NewNameEqualToCurrent(task)
-
-    if existing_task_and_syn is not None:
-        existing_task, existing_syn = existing_task_and_syn
-
-        # False if the current task has the same name but with different casing
-        if not (existing_task.task_id == task.task_id and task.name == existing_syn):
-            raise SynAlreadyTaken(
-                existing_task, new_name, existing_task.name != existing_syn, False
-            )
-
-
 def _split_syn_to_task(
     syn_to_task: t.Mapping[FieldSlotStr, TaskEntity],
 ) -> tuple[dict[FieldSlotStr, TaskID], dict[TaskID, TaskEntity]]:
@@ -668,17 +694,3 @@ def _split_syn_to_task(
         id_to_task[task.task_id] = task
 
     return syn_to_task_id, id_to_task
-
-
-def _get_by_name_or_raise(
-    syn_to_task_id: t.Mapping[FieldSlotStr, TaskID],
-    id_to_task: t.Mapping[TaskID, TaskEntity],
-    name: FieldSlotStr,
-) -> TaskEntity:
-    task_id = syn_to_task_id.get(name)
-
-    # Only the name, not the aliases (like the single edit commands)
-    if task_id is None or id_to_task[task_id].name != name:
-        raise NotFoundByName(Concept.TASK, name)
-
-    return id_to_task[task_id]
