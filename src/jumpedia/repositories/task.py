@@ -1,6 +1,6 @@
 import typing as t
 
-from sqlalchemy import delete, exists, func, not_, or_, select
+from sqlalchemy import case, delete, exists, func, literal, not_, or_, select, update
 
 from jumpedia.db.models import (
     FieldSlotModel,
@@ -369,6 +369,32 @@ class TaskRepository(BaseRepository):
         obj.name_hash = name.hash
 
         self._session.flush()
+
+    def update_names(self, task_id_to_name: t.Mapping[TaskID, FieldSlotStr]) -> None:
+        if not task_id_to_name:
+            return
+
+        self._session.execute(
+            update(TaskModel)
+            .where(TaskModel.task_id.in_(task_id_to_name))
+            .values(
+                name=case(
+                    {
+                        task_id: literal(name.real, TaskModel.name.type)
+                        for task_id, name in task_id_to_name.items()
+                    },
+                    value=TaskModel.task_id,
+                ),
+                name_hash=case(
+                    {
+                        task_id: literal(name.hash, TaskModel.name_hash.type)
+                        for task_id, name in task_id_to_name.items()
+                    },
+                    value=TaskModel.task_id,
+                ),
+            )
+            .execution_options(synchronize_session=False)
+        )
 
     def update_aliases(
         self,

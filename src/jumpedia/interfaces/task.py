@@ -286,6 +286,39 @@ class TaskInterface(
             t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} were created successfully!",
         )
 
+    @bulk_group.command(name="edit_name")
+    @with_context()
+    async def bulk_edit_name(
+        self,
+        ctx: CommandContext,
+        task_name_file: discord.Attachment,
+        new_task_name_file: discord.Attachment,
+        list_name_file: discord.Attachment,
+    ) -> None:
+        lines = bindings.bulk.rows(
+            await bindings.bulk.column(*expr.expr_eval(t"{task_name_file}"), FieldSlotStr),
+            await bindings.bulk.column(*expr.expr_eval(t"{new_task_name_file}"), FieldSlotStr),
+            await bindings.bulk.column(*expr.expr_eval(t"{list_name_file}"), ListNameStr),
+        )
+
+        prepared = ctx.services.task_prepare.bulk_edit_name(lines)
+
+        message = await messages.bulk_confirmation(
+            ctx.interaction,
+            t"Are you sure you want to rename {F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
+        )
+
+        if message is None:
+            return
+
+        ctx.services.task.bulk_edit_name(prepared)
+
+        await messages.bulk_success(
+            message,
+            t"{F.format(Concept.TASK)} Names Edited",
+            t"{F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)} were renamed successfully!",
+        )
+
     @bulk_group.command(name="give")
     @with_context()
     async def bulk_give(

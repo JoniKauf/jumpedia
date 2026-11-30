@@ -1,5 +1,5 @@
 import typing as t
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from jumpedia.domain.entities.attribute import AttributeEntity
 from jumpedia.domain.entities.community import CommunityEntity
@@ -30,6 +30,7 @@ from jumpedia.domain.typing.field_mapping import (
     RawFieldMappingT,
 )
 from jumpedia.domain.typing.list import ListID
+from jumpedia.domain.typing.task import TaskID
 from jumpedia.domain.value_objects.attribute import AttributeSynStr
 from jumpedia.domain.value_objects.community import CommunityNameStr
 from jumpedia.domain.value_objects.field_slot import FieldSlotStr
@@ -47,6 +48,7 @@ lazy from jumpedia.repositories.task import TaskRepository
 from jumpedia.services.dtos.bulk import BulkLine
 from jumpedia.services.dtos.task import (
     PreparedBulkCreateTasks,
+    PreparedBulkEditTaskNames,
     PreparedDeleteTask,
     TaskInfo,
 )
@@ -165,23 +167,11 @@ class TaskService:
 
         self._permission_service.ensure_community_rank(member, CommunityRank.MODERATOR)
 
-        # Exactly equal (real matches, not just norm)
-        if task.name.real == new_name.real:
-            raise NewNameEqualToCurrent(task)
-
-        existing_task_and_syn = self._task_repository.get_by_list_id_and_syn(
-            lst.list_id,
+        _verify_new_name(
+            task,
             new_name,
+            self._task_repository.get_by_list_id_and_syn(lst.list_id, new_name),
         )
-
-        if existing_task_and_syn is not None:
-            existing_task, existing_syn = existing_task_and_syn
-
-            # False if the current task has the same name but with different casing
-            if not (existing_task == task and task.name == existing_syn):
-                raise SynAlreadyTaken(
-                    existing_task, new_name, existing_task.name != existing_syn, False
-                )
 
         self._task_repository.update_name(task.task_id, new_name)
 
@@ -338,6 +328,9 @@ class TaskService:
 
         return tasks
 
+    def bulk_edit_name(self, prepared: PreparedBulkEditTaskNames) -> None:
+        self._task_repository.update_names(prepared.task_id_to_new_name)
+
 
 @dataclass(frozen=True, slots=True, eq=False)
 class TaskPrepareService:
@@ -451,6 +444,73 @@ class TaskPrepareService:
                 verified.append((lst.list_id, task_name, aliases, fm))
 
         return PreparedBulkCreateTasks(tuple(verified))
+
+    def bulk_edit_name(
+        self,
+        lines: t.Sequence[BulkLine[tuple[FieldSlotStr, FieldSlotStr, ListNameStr]]],
+    ) -> PreparedBulkEditTaskNames:
+        # --- Get Data --- #
+        _, member, lists = self._list_access_service.get_convenient_many(
+            {line.value[2] for line in lines}
+        )
+
+        self._permission_service.ensure_community_rank(member, CommunityRank.MODERATOR)
+
+        # Per list: its tasks as before the files
+        syn_to_task = self._task_repository.get_syn_to_task_by_list_ids(
+            {lst.list_id for lst in lists.values()}
+        )
+        # Per list: its tasks as after the lines so far
+        syn_to_task_id: dict[ListID, dict[FieldSlotStr, TaskID]] = {}
+        id_to_task: dict[ListID, dict[TaskID, TaskEntity]] = {}
+
+        task_id_to_new_name: dict[TaskID, FieldSlotStr] = {}
+
+        # --- Verify Every Line --- #
+        for line in lines:
+            with blame(line):
+                task_name, new_name, list_name = line.value
+
+                lst = self._list_access_service.get_named_or_raise(lists, list_name)
+                list_syn_to_task = syn_to_task.get(lst.list_id, {})
+
+                if lst.list_id not in syn_to_task_id:
+                    syn_to_task_id[lst.list_id], id_to_task[lst.list_id] = (
+                        _split_syn_to_task(list_syn_to_task)
+                    )
+
+                list_syn_to_task_id = syn_to_task_id[lst.list_id]
+                list_id_to_task = id_to_task[lst.list_id]
+
+                task = _get_by_name_or_raise(
+                    list_syn_to_task_id, list_id_to_task, task_name
+                )
+
+                existing_task_id = list_syn_to_task_id.get(new_name)
+
+                _verify_new_name(
+                    task,
+                    new_name,
+                    (
+                        None
+                        if existing_task_id is None
+                        # The task that had the name before the files, if it had one.
+                        else (
+                            list_syn_to_task.get(new_name)
+                            or list_id_to_task[existing_task_id],
+                            new_name,
+                        )
+                    ),
+                )
+
+                # The old name stays taken, as all names are written at once and the
+                # database could otherwise see the same name twice in between.
+                list_syn_to_task_id[new_name] = task.task_id
+                list_id_to_task[task.task_id] = replace(task, name=new_name)
+
+                task_id_to_new_name[task.task_id] = new_name
+
+        return PreparedBulkEditTaskNames(task_id_to_new_name)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -570,3 +630,55 @@ def _get_first_by_any_syn(
             return (task, syn)
 
     return None
+
+
+def _verify_new_name(
+    task: TaskEntity,
+    new_name: FieldSlotStr,
+    existing_task_and_syn: tuple[TaskEntity, FieldSlotStr] | None,
+) -> None:
+    """Every check a new task name has to pass, for /task edit name and
+    /task bulk edit_name.
+    """
+
+    # Exactly equal (real matches, not just norm)
+    if task.name.real == new_name.real:
+        raise NewNameEqualToCurrent(task)
+
+    if existing_task_and_syn is not None:
+        existing_task, existing_syn = existing_task_and_syn
+
+        # False if the current task has the same name but with different casing
+        if not (existing_task.task_id == task.task_id and task.name == existing_syn):
+            raise SynAlreadyTaken(
+                existing_task, new_name, existing_task.name != existing_syn, False
+            )
+
+
+def _split_syn_to_task(
+    syn_to_task: t.Mapping[FieldSlotStr, TaskEntity],
+) -> tuple[dict[FieldSlotStr, TaskID], dict[TaskID, TaskEntity]]:
+    """Split so a renamed task only has to be replaced once."""
+
+    syn_to_task_id: dict[FieldSlotStr, TaskID] = {}
+    id_to_task: dict[TaskID, TaskEntity] = {}
+
+    for syn, task in syn_to_task.items():
+        syn_to_task_id[syn] = task.task_id
+        id_to_task[task.task_id] = task
+
+    return syn_to_task_id, id_to_task
+
+
+def _get_by_name_or_raise(
+    syn_to_task_id: t.Mapping[FieldSlotStr, TaskID],
+    id_to_task: t.Mapping[TaskID, TaskEntity],
+    name: FieldSlotStr,
+) -> TaskEntity:
+    task_id = syn_to_task_id.get(name)
+
+    # Only the name, not the aliases (like the single edit commands)
+    if task_id is None or id_to_task[task_id].name != name:
+        raise NotFoundByName(Concept.TASK, name)
+
+    return id_to_task[task_id]

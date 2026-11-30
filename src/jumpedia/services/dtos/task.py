@@ -1,3 +1,4 @@
+import typing as t
 from dataclasses import dataclass
 
 from jumpedia.domain.entities.task import TaskEntity
@@ -28,6 +29,11 @@ class PreparedBulkCreateTasks:
         ],
         ...,
     ]
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedBulkEditTaskNames:
+    task_id_to_new_name: t.Mapping[TaskID, FieldSlotStr]
 
 
 @dataclass(frozen=True, slots=True)
