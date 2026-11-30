@@ -10,7 +10,7 @@ import discord
 from jumpedia.domain.errors.business import ApiUnreachable
 from jumpedia.domain.value_objects.string import Str
 from jumpedia.infrastructure import paste
-from jumpedia.interfaces.decorators.with_context import FileLine
+from jumpedia.interfaces.decorators.with_context.file_line import FileLine
 from jumpedia.interfaces.message import formatting, layout, views
 from jumpedia.interfaces.message.formattable import FormattableT
 from jumpedia.interfaces.message.formatting import F, mentionable_to_formattable
