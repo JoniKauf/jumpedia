@@ -296,12 +296,12 @@ class AttributeRepository(BaseRepository):
 
         self._session.execute(text(f"USE {SCHEMA_NAME}"))
         self._session.execute(
-            text(f"""
-                UPDATE {AttributeModel}
-                SET {AttributeModel.position} = {AttributeModel.position} - 1
-                WHERE {AttributeModel.list_id} = :list_id
-                AND {AttributeModel.position} > :position
-                ORDER BY {AttributeModel.position} ASC
+            text("""
+                UPDATE attribute
+                SET position = position - 1
+                WHERE list_id = :list_id
+                AND position > :position
+                ORDER BY position ASC
                 """),
             {
                 "list_id": list_id,
