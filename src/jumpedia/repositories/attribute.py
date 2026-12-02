@@ -296,8 +296,8 @@ class AttributeRepository(BaseRepository):
 
         self._session.execute(text(f"USE {SCHEMA_NAME}"))
         self._session.execute(
-            text("""
-                UPDATE attribute
+            text(f"""
+                UPDATE {AttributeModel.__tablename__}
                 SET position = position - 1
                 WHERE list_id = :list_id
                 AND position > :position
