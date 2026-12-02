@@ -1,6 +1,8 @@
+from string.templatelib import Template
 import typing as t
 
 from sqlalchemy import case, delete, func, or_, select, text, update
+lazy from sqlalchemy.orm import InstrumentedAttribute
 
 from jumpedia.db.base import SCHEMA_NAME
 from jumpedia.db.models import AttributeAliasModel, AttributeModel, ListModel
@@ -17,6 +19,7 @@ from jumpedia.domain.typing.list import ListID
 from jumpedia.domain.value_objects.attribute import AttributeSynStr
 from jumpedia.domain.value_objects.position import Position
 from jumpedia.domain.value_objects.string import Str
+from jumpedia.infrastructure.utils import expr
 from jumpedia.repositories.base import BaseRepository
 from jumpedia.repositories.dtos.attribute import AttributeAliasInsert, AttributeInsert
 
@@ -294,14 +297,19 @@ class AttributeRepository(BaseRepository):
         # We use mariadbs order by which is made for this reason. Though not directly supported
         # by sqlalchemy, so we use raw sql
 
+        def column_name(t: Template[InstrumentedAttribute]) -> str:
+            return expr.expr(t).rsplit(".", 1)[-1]
+
+        position_name = column_name(t"{AttributeModel.position}")
+        
         self._session.execute(text(f"USE {SCHEMA_NAME}"))
         self._session.execute(
             text(f"""
-                UPDATE {AttributeModel}
-                SET {AttributeModel.position} = {AttributeModel.position} - 1
-                WHERE {AttributeModel.list_id} = :list_id
-                AND {AttributeModel.position} > :position
-                ORDER BY {AttributeModel.position} ASC
+                UPDATE {AttributeModel.__tablename__}
+                SET {position_name} = {position_name} - 1
+                WHERE {column_name(t"{AttributeModel.list_id}")} = :list_id
+                AND {position_name} > :position
+                ORDER BY {position_name} ASC
                 """),
             {
                 "list_id": list_id,
