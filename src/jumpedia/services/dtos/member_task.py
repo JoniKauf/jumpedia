@@ -2,7 +2,7 @@ from jumpedia.domain.entities.member import MemberEntity
 from jumpedia.domain.entities.member_task import MemberTaskEntity
 from jumpedia.domain.entities.task import TaskEntity
 from jumpedia.domain.errors.internal import dataclass
-from jumpedia.domain.typing.attribute import AnyAttributeTypeT
+from jumpedia.domain.typing.attribute import AnyAttributeTypeT, UserAttributeTypeT
 from jumpedia.domain.typing.field_mapping import (
     AbstractFieldMappingEntityToStringT,
     FrozenFieldMappingEntityToSlotTypeT,
@@ -26,7 +26,7 @@ class PreparedBulkGiveTasks:
     given_by_id: MemberID
     # Each task with its user field mapping, in the order of the file.
     tasks: tuple[
-        tuple[TaskEntity, FrozenFieldMappingEntityToStrings[AnyAttributeTypeT]], ...
+        tuple[TaskEntity, FrozenFieldMappingEntityToStrings[UserAttributeTypeT]], ...
     ]
 
 
@@ -39,6 +39,6 @@ class PreparedBulkTakeTasks:
 class PreparedBulkEditMemberFieldMappings:
     # The whole user field mapping each edited given task ends up with.
     member_tasks: tuple[
-        tuple[MemberTaskEntity, AbstractFieldMappingEntityToStringT[AnyAttributeTypeT]],
+        tuple[MemberTaskEntity, AbstractFieldMappingEntityToStringT[UserAttributeTypeT]],
         ...,
     ]

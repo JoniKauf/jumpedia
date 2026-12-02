@@ -192,6 +192,10 @@ async def nuke_object_on_confirmation(
 
     of_parent_text = t"" if parent is None else t" of the {F.full_mention(parent)}"
 
+    # TODO: Possibly commit with ctx.commit() and then prepare once again, to make sure
+    # no changes happened between the user using the command and accepting the nuke itself.
+    # This is done in bulk commands already, just not here. Generally implement this into
+    # views.
     view = views.DangerousConfirmView(
         user=interaction.user,
         on_confirm=execute,

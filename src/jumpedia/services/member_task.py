@@ -20,6 +20,7 @@ from jumpedia.domain.typing.attribute import (
     AnyAttributeTypeT,
     SlotTypeT,
     TaskAttributeTypeT,
+    UserAttributeTypeT,
 )
 from jumpedia.domain.typing.community import CommunityID
 from jumpedia.domain.typing.field_mapping import (
@@ -333,7 +334,7 @@ class MemberTaskPrepareService:
         given_task_ids: set[TaskID] = set()
 
         verified: list[
-            tuple[TaskEntity, FrozenFieldMappingEntityToStrings[AnyAttributeTypeT]]
+            tuple[TaskEntity, FrozenFieldMappingEntityToStrings[UserAttributeTypeT]]
         ] = []
 
         # --- Verify Every Line --- #
@@ -453,7 +454,7 @@ class MemberTaskPrepareService:
 
         # A task on more than one line gets the edits of all its lines.
         task_id_to_mfm: dict[
-            TaskID, AbstractFieldMappingEntityToStringT[AnyAttributeTypeT]
+            TaskID, AbstractFieldMappingEntityToStringT[UserAttributeTypeT]
         ] = {}
 
         edited: dict[TaskID, MemberTaskEntity] = {}

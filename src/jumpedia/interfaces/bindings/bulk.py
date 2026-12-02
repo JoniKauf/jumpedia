@@ -50,7 +50,7 @@ async def optional_column[T, D](
     """
 
     if file is None:
-        return Column("", (), (default,) * len(like.values))
+        return Column(option_name, (), (default,) * len(like.values))
 
     lines = await _lines(option_name, file, like)
     lines += [""] * (len(like.values) - len(lines))

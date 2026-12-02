@@ -591,9 +591,7 @@ async def _run_bulk[P](
     if message is None:
         return
 
-    # A new transaction, so the second verification sees what others saved while
-    # the confirmation was open.
-    ctx.end_transaction()
+    ctx.commit()
 
     prepared = prepare()
 
