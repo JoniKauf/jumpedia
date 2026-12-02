@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 import functools
 import types as ts
 import typing as t
@@ -10,6 +11,7 @@ from jumpedia.domain.enums.rank import ServerRank
 from jumpedia.domain.errors.business import (
     AnyBusinessErrorT,
     BusinessError,
+    FileLineError,
     NotInServer,
 )
 from jumpedia.domain.errors.internal import InternalError
@@ -23,6 +25,7 @@ from jumpedia.interfaces.decorators.with_context import (
     _domain_error_handling,
     _dsl_error_handling,
 )
+from jumpedia.interfaces.decorators.with_context.file_line import FileLine
 from jumpedia.interfaces.dsls.core.errors.base import AnyDslErrorT, DslError
 from jumpedia.interfaces.dsls.core.errors.eval import AnyEvalErrorT
 from jumpedia.interfaces.dsls.core.errors.lex import AnyLexErrorT
@@ -79,6 +82,7 @@ from jumpedia.services.member import (
 )
 from jumpedia.services.member_task import (
     MemberTaskAccessService,
+    MemberTaskPrepareService,
     MemberTaskQueryService,
     MemberTaskService,
 )
@@ -157,7 +161,9 @@ def _create_public_services_object(
     field_mapping_transformation_service = FieldMappingTransformationService(
         slot_type_service
     )
-    task_access_service = TaskAccessService(task_repository, list_access_service)
+    task_access_service = TaskAccessService(
+        task_repository, edit_mode_service, list_access_service, strs_service
+    )
     member_task_access_service = MemberTaskAccessService(
         member_task_repository, member_access_service, task_access_service
     )
@@ -263,6 +269,17 @@ def _create_public_services_object(
         member_access_service,
         task_access_service,
     )
+    member_task_prepare_service = MemberTaskPrepareService(
+        attribute_repository,
+        collection_entry_repository,
+        member_field_slot_repository,
+        member_task_repository,
+        task_repository,
+        field_mapping_build_service,
+        list_access_service,
+        member_access_service,
+        task_access_service,
+    )
     member_task_query_service = MemberTaskQueryService(field_mapping_service)
     server_service = ServerService(
         ctx,
@@ -271,7 +288,17 @@ def _create_public_services_object(
         community_access_service,
         permission_service,
     )
-    task_prepare_service = TaskPrepareService(permission_service, task_access_service)
+    task_prepare_service = TaskPrepareService(
+        attribute_repository,
+        collection_entry_repository,
+        field_slot_repository,
+        task_repository,
+        field_mapping_build_service,
+        list_access_service,
+        permission_service,
+        strs_service,
+        task_access_service,
+    )
     task_service = TaskService(
         attribute_repository,
         collection_entry_repository,
@@ -302,6 +329,7 @@ def _create_public_services_object(
         member=member_service,
         member_query=member_query_service,
         member_task=member_task_service,
+        member_task_prepare=member_task_prepare_service,
         member_task_query=member_task_query_service,
         server=server_service,
         task=task_service,
@@ -319,6 +347,33 @@ type FuncIn[T, **P] = t.Callable[
 type FuncOut[T, **P] = t.Callable[
     t.Concatenate[T, discord.Interaction, P], ts.CoroutineType[None, None, None]
 ]
+
+
+
+
+async def _handle_error(
+    interaction: discord.Interaction,
+    e: Exception,
+    file_line: FileLine | None = None,
+) -> None:
+    if isinstance(e, t.get_args(AnyBusinessErrorT.__value__)):
+        e = t.cast(AnyBusinessErrorT, e)
+        await _domain_error_handling.handle_domain_error(interaction, e, file_line)
+
+    elif isinstance(e, t.get_args(AnyLexErrorT.__value__)):
+        e = t.cast(AnyLexErrorT, e)
+        await _dsl_error_handling.handle_lex_error(interaction, e, file_line)
+
+    elif isinstance(e, t.get_args(AnyParseErrorT.__value__)):
+        e = t.cast(AnyParseErrorT, e)
+        await _dsl_error_handling.handle_parse_error(interaction, e, file_line)
+
+    elif isinstance(e, t.get_args(AnyEvalErrorT.__value__)):
+        e = t.cast(AnyEvalErrorT, e)
+        await _dsl_error_handling.handle_eval_error(interaction, e, file_line)
+
+    else:
+        raise AssertionError(f"'{e=}' is not any business or DSL error type")
 
 
 def with_context[T: BaseInterface, **P]() -> t.Callable[
@@ -359,31 +414,21 @@ def with_context[T: BaseInterface, **P]() -> t.Callable[
                         CommandContext(
                             services,
                             interaction,
+                            session.commit,
                         ),
                         *args,
                         **kwargs,
                     )
-                except t.get_args(AnyBusinessErrorT.__value__) as e:
-                    e = t.cast(AnyBusinessErrorT, e)
-                    await _domain_error_handling.handle_domain_error(interaction, e)
+                except FileLineError as e:
+                    # Shown like the original error, with the line added below it.
+                    await _handle_error(
+                        interaction,
+                        e.original,
+                        FileLine(e.line_index, e.line_text.raw, e.option_name),
+                    )
 
-                except DslError as e:
-                    if isinstance(e, t.get_args(AnyLexErrorT.__value__)):
-                        e = t.cast(AnyLexErrorT, e)
-                        await _dsl_error_handling.handle_lex_error(interaction, e)
-
-                    elif isinstance(e, t.get_args(AnyParseErrorT.__value__)):
-                        e = t.cast(AnyParseErrorT, e)
-                        await _dsl_error_handling.handle_parse_error(interaction, e)
-
-                    elif isinstance(e, t.get_args(AnyEvalErrorT.__value__)):
-                        e = t.cast(AnyEvalErrorT, e)
-                        await _dsl_error_handling.handle_eval_error(interaction, e)
-
-                    else:
-                        raise AssertionError(
-                            f"'{e=}' is not any of the 3 DSL error types"
-                        )
+                except (*t.get_args(AnyBusinessErrorT.__value__), DslError) as e:
+                    await _handle_error(interaction, e)
 
                 except InternalError, Exception:
                     await messages.error(

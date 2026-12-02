@@ -325,6 +325,16 @@ class AttributeRepository(BaseRepository):
         types: t.AbstractSet[T],
         kinds: t.AbstractSet[AttributeKind],
     ) -> frozendict[AttributeSynStr, AttributeEntity[T]]:
+        return self.get_syn_to_attribute_by_list_ids((list_id,), types, kinds).get(
+            list_id, frozendict()
+        )
+
+    def get_syn_to_attribute_by_list_ids[T: AnyAttributeTypeT](
+        self,
+        list_ids: t.Collection[ListID],
+        types: t.AbstractSet[T],
+        kinds: t.AbstractSet[AttributeKind],
+    ) -> dict[ListID, frozendict[AttributeSynStr, AttributeEntity[T]]]:
         stmt = (
             select(AttributeModel, AttributeAliasModel)
             .outerjoin(
@@ -332,13 +342,13 @@ class AttributeRepository(BaseRepository):
                 AttributeAliasModel.attribute_id == AttributeModel.attribute_id,
             )
             .where(
-                AttributeModel.list_id == list_id,
+                AttributeModel.list_id.in_(list_ids),
                 AttributeModel.type.in_(types),
                 attribute_kind_filter(kinds),
             )
         )
 
-        res: dict[AttributeSynStr, AttributeEntity[T]] = {}
+        res: dict[ListID, dict[AttributeSynStr, AttributeEntity[T]]] = {}
         id_to_entity: dict[AttributeID, AttributeEntity[T]] = {}
 
         for attr_obj, alias_obj in self._session.execute(stmt):
@@ -346,20 +356,21 @@ class AttributeRepository(BaseRepository):
             alias_obj: AttributeAliasModel | None
 
             entity: AttributeEntity[T] | None = id_to_entity.get(attr_obj.attribute_id)
+            list_res = res.setdefault(attr_obj.list_id, {})
 
             if entity is None:
                 entity = attribute_model_to_entity(attr_obj)
                 id_to_entity[attr_obj.attribute_id] = entity
-                res[entity.name] = entity
+                list_res[entity.name] = entity
 
             if alias_obj is not None:
-                res[
+                list_res[
                     AttributeSynStr._create_from_real_and_hash(
                         alias_obj.alias, alias_obj.alias_hash
                     )
                 ] = entity
 
-        return frozendict(res)
+        return {list_id: frozendict(syns) for list_id, syns in res.items()}
 
     def get_aliases_by_attribute_id(
         self,

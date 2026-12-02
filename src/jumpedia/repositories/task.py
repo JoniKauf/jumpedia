@@ -1,6 +1,6 @@
 import typing as t
 
-from sqlalchemy import delete, exists, func, not_, or_, select
+from sqlalchemy import case, delete, exists, func, literal, not_, or_, select, update
 
 from jumpedia.db.models import (
     FieldSlotModel,
@@ -45,6 +45,22 @@ class TaskRepository(BaseRepository):
 
         return task_model_to_entity(obj)
 
+    def create_many(self, tasks: t.Iterable[TaskInsert]) -> tuple[TaskEntity, ...]:
+        """Preserves order."""
+        objs = tuple(
+            TaskModel(
+                list_id=task.list_id,
+                name_hash=task.name.hash,
+                name=task.name.real,
+            )
+            for task in tasks
+        )
+
+        self._session.add_all(objs)
+        self._session.flush()
+
+        return tuple(task_model_to_entity(obj) for obj in objs)
+
     def get_by_id(self, task_id: int) -> TaskModel | None:
         return self._session.get(TaskModel, task_id)
 
@@ -54,12 +70,15 @@ class TaskRepository(BaseRepository):
         return tuple(task_model_to_entity(o) for o in objs)
 
     def count_by_list(self, list_id: ListID) -> int:
+        return self.count_by_lists((list_id,)).get(list_id, 0)
+
+    def count_by_lists(self, list_ids: t.Collection[ListID]) -> dict[ListID, int]:
         stmt = (
-            select(func.count())
-            .select_from(TaskModel)
-            .where(TaskModel.list_id == list_id)
+            select(TaskModel.list_id, func.count())
+            .where(TaskModel.list_id.in_(list_ids))
+            .group_by(TaskModel.list_id)
         )
-        return self._session.scalar(stmt) or 0
+        return dict(self._session.execute(stmt).tuples().all())
 
     def count_by_community(self, community_id: CommunityID) -> int:
         stmt = (
@@ -110,16 +129,22 @@ class TaskRepository(BaseRepository):
         self,
         list_id: ListID,
     ) -> dict[FieldSlotStr, TaskEntity]:
+        return self.get_syn_to_task_by_list_ids((list_id,)).get(list_id, {})
+
+    def get_syn_to_task_by_list_ids(
+        self,
+        list_ids: t.Collection[ListID],
+    ) -> dict[ListID, dict[FieldSlotStr, TaskEntity]]:
         stmt = (
             select(TaskModel, TaskAliasModel)
             .outerjoin(
                 TaskAliasModel,
                 TaskAliasModel.task_id == TaskModel.task_id,
             )
-            .where(TaskModel.list_id == list_id)
+            .where(TaskModel.list_id.in_(list_ids))
         )
 
-        res: dict[FieldSlotStr, TaskEntity] = {}
+        res: dict[ListID, dict[FieldSlotStr, TaskEntity]] = {}
         id_to_entity: dict[TaskID, TaskEntity] = {}
 
         for task_obj, alias_obj in self._session.execute(stmt):
@@ -127,14 +152,15 @@ class TaskRepository(BaseRepository):
             alias_obj: TaskAliasModel | None
 
             entity = id_to_entity.get(task_obj.task_id)
+            list_res = res.setdefault(task_obj.list_id, {})
 
             if entity is None:
                 entity = task_model_to_entity(task_obj)
                 id_to_entity[task_obj.task_id] = entity
-                res[entity.name] = entity
+                list_res[entity.name] = entity
 
             if alias_obj is not None:
-                res[
+                list_res[
                     FieldSlotStr._create_from_real_and_hash(
                         alias_obj.alias,
                         alias_obj.alias_hash,
@@ -302,6 +328,13 @@ class TaskRepository(BaseRepository):
         self,
         list_id: ListID,
     ) -> frozendict[TaskID, tuple[FieldSlotStr, ...]]:
+        return self.get_grouped_aliases_by_list_ids((list_id,))
+
+    def get_grouped_aliases_by_list_ids(
+        self,
+        list_ids: t.Collection[ListID],
+    ) -> frozendict[TaskID, tuple[FieldSlotStr, ...]]:
+        """Task IDs are unique across lists, so the lists share one mapping."""
         stmt = (
             select(TaskAliasModel)
             .join(
@@ -309,7 +342,7 @@ class TaskRepository(BaseRepository):
                 TaskModel.task_id == TaskAliasModel.task_id,
             )
             .where(
-                TaskModel.list_id == list_id,
+                TaskModel.list_id.in_(list_ids),
             )
             .order_by(
                 TaskAliasModel.task_id.asc(),
@@ -344,32 +377,50 @@ class TaskRepository(BaseRepository):
 
         self._session.flush()
 
+    def update_names(self, task_id_to_name: t.Mapping[TaskID, FieldSlotStr]) -> None:
+        if not task_id_to_name:
+            return
+
+        self._session.execute(
+            update(TaskModel)
+            .where(TaskModel.task_id.in_(task_id_to_name))
+            .values(
+                name=case(
+                    {
+                        task_id: literal(name.real, TaskModel.name.type)
+                        for task_id, name in task_id_to_name.items()
+                    },
+                    value=TaskModel.task_id,
+                ),
+                name_hash=case(
+                    {
+                        task_id: literal(name.hash, TaskModel.name_hash.type)
+                        for task_id, name in task_id_to_name.items()
+                    },
+                    value=TaskModel.task_id,
+                ),
+            )
+            .execution_options(synchronize_session=False)
+        )
+
     def update_aliases(
         self,
         task_id: TaskID,
         aliases: t.Iterable[TaskAliasInsert],
     ) -> None:
+        self.update_many_aliases((task_id,), aliases)
+
+    def update_many_aliases(
+        self,
+        task_ids: t.Collection[TaskID],
+        aliases: t.Iterable[TaskAliasInsert],
+    ) -> None:
+        """Replaces all aliases of the given tasks."""
         self._session.execute(
-            delete(TaskAliasModel).where(
-                TaskAliasModel.task_id == task_id,
-            )
+            delete(TaskAliasModel).where(TaskAliasModel.task_id.in_(task_ids))
         )
 
-        objs = tuple(
-            TaskAliasModel(
-                task_id=task_id,
-                index=alias.index.value,
-                list_id=alias.list_id,
-                alias=alias.alias.real,
-                alias_hash=alias.alias.hash,
-            )
-            for alias in aliases
-        )
-
-        if objs:
-            self._session.add_all(objs)
-
-        self._session.flush()
+        self.create_many_aliases(aliases)
 
     def get_all_missing_by_list_id_and_member_id(
         self,

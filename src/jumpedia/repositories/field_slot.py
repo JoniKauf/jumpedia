@@ -48,8 +48,15 @@ class FieldSlotRepository(BaseRepository):
         task_id: TaskID,
         field_slots: t.Iterable[FieldSlotInsert],
     ) -> None:
+        self.replace_all_by_task_ids((task_id,), field_slots)
+
+    def replace_all_by_task_ids(
+        self,
+        task_ids: t.Collection[TaskID],
+        field_slots: t.Iterable[FieldSlotInsert],
+    ) -> None:
         self._session.execute(
-            delete(FieldSlotModel).where(FieldSlotModel.task_id == task_id)
+            delete(FieldSlotModel).where(FieldSlotModel.task_id.in_(task_ids))
         )
 
         self.create_many(field_slots)
@@ -82,6 +89,16 @@ class FieldSlotRepository(BaseRepository):
         TaskID,
         FrozenFieldMappingIDToStringsT,
     ]:
+        return self.get_task_field_mapping_by_list_ids((list_id,))
+
+    def get_task_field_mapping_by_list_ids(
+        self,
+        list_ids: t.Collection[ListID],
+    ) -> frozendict[
+        TaskID,
+        FrozenFieldMappingIDToStringsT,
+    ]:
+        """Task IDs are unique across lists, so the lists share one mapping."""
         # For task browse (the most expensive operation) this function is the bottleneck
         # It is optimized as much as possible for speed and not for clarity
 
@@ -92,7 +109,7 @@ class FieldSlotRepository(BaseRepository):
                 FieldSlotModel.slot,
                 FieldSlotModel.slot_hash,
             )
-            .where(FieldSlotModel.list_id == list_id)
+            .where(FieldSlotModel.list_id.in_(list_ids))
             .order_by(
                 FieldSlotModel.task_id,
                 FieldSlotModel.attribute_id,

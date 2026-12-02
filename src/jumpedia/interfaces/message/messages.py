@@ -10,7 +10,8 @@ import discord
 from jumpedia.domain.errors.business import ApiUnreachable
 from jumpedia.domain.value_objects.string import Str
 from jumpedia.infrastructure import paste
-from jumpedia.interfaces.message import layout, views
+from jumpedia.interfaces.decorators.with_context.file_line import FileLine
+from jumpedia.interfaces.message import formatting, layout, views
 from jumpedia.interfaces.message.formattable import FormattableT
 from jumpedia.interfaces.message.formatting import F, mentionable_to_formattable
 from jumpedia.interfaces.message.layout import Status
@@ -31,9 +32,23 @@ async def error(
     documentation: t.Sequence[str] = (),
     warning: bool = False,
     send_kwargs: SendKwargsT = {},
+    file_line: FileLine | None = None,
 ) -> None:
+    file_line_text: str = ""
+
+    if file_line is not None:
+        # A warning would look harmless, but the line stopped the whole bulk.
+        warning = False
+
+        of_file = "" if file_line.option_name is None else f" of {formatting.embed(file_line.option_name)}"
+        file_line_text = f"\n\nLine {file_line.index + 1}{of_file} ({formatting.embed(formatting.shorten(file_line.text))}) failed!"
+
     header = header + (t"" if warning else t" Error")
-    body = Template(*body, "".join(f"\n- {doc}" for doc in documentation))
+    body = Template(
+        *body,
+        "".join(f"\n- {doc}" for doc in documentation),
+        file_line_text,
+    )
     status = Status.WARNING if warning else Status.ERROR
 
     await interaction.followup.send(layout.layout(header, body, status), **send_kwargs)
@@ -213,3 +228,46 @@ async def nuke_object_on_confirmation(
     # If we don't wait, as soon as we send the message for confirmation we leave and
     # ultimately commit. We want to wait until the interaction is finished though!
     await view.wait()
+
+
+async def bulk_confirmation(
+    interaction: discord.Interaction, body: Template
+) -> discord.WebhookMessage | None:
+    """Returns the confirmation message if confirmed, so it can become the success message."""
+
+    TIMEOUT: t.Final[int] = 60
+
+    view = views.ConfirmView(
+        user=interaction.user,
+        cancel_text=layout.layout(
+            t"Bulk Aborted",
+            t"The bulk has been aborted successfully!\nNothing changed.",
+            Status.WARNING,
+        ),
+        timeout=TIMEOUT,
+    )
+
+    message = await interaction.followup.send(
+        layout.layout(
+            t"Confirm Bulk",
+            body
+            + t"\n\nNothing is executed until you confirm."
+            + t"\n\nThis interaction will timeout after {F.raw(str(TIMEOUT))} seconds!",
+            Status.WARNING,
+        ),
+        view=view,
+        wait=True,
+    )
+
+    view._message = message
+
+    # Waiting keeps the command from going on before the user decides.
+    await view.wait()
+
+    return message if view.confirmed else None
+
+
+async def bulk_success(
+    message: discord.WebhookMessage, header: Template, body: Template
+) -> None:
+    await message.edit(content=layout.layout(header, body, Status.SUCCESS))

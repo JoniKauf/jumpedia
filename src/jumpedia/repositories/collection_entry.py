@@ -252,6 +252,15 @@ class CollectionEntryRepository(BaseRepository):
         types: t.AbstractSet[AttributeType],
         kinds: t.AbstractSet[t.Literal[AttributeKind.NONE]],
     ) -> frozendict[AttributeID, FrozenCollectionT]:
+        return self.get_grouped_collections_by_list_ids((list_id,), types, kinds)
+
+    def get_grouped_collections_by_list_ids(
+        self,
+        list_ids: t.Collection[ListID],
+        types: t.AbstractSet[AttributeType],
+        kinds: t.AbstractSet[t.Literal[AttributeKind.NONE]],
+    ) -> frozendict[AttributeID, FrozenCollectionT]:
+        """Attribute IDs are unique across lists, so the lists share one mapping."""
         stmt = (
             select(CollectionEntryModel, CollectionEntryAliasModel)
             .join(
@@ -264,7 +273,7 @@ class CollectionEntryRepository(BaseRepository):
                 == CollectionEntryModel.collection_entry_id,
             )
             .where(
-                AttributeModel.list_id == list_id,
+                AttributeModel.list_id.in_(list_ids),
                 AttributeModel.type.in_(types),
                 attribute_kind_filter(kinds),
             )

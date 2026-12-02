@@ -1,3 +1,4 @@
+import typing as t
 from dataclasses import dataclass
 
 from jumpedia.domain.entities.community import CommunityEntity
@@ -222,3 +223,38 @@ class ListAccessService:
             lst = self.get_by_community_and_name_or_raise(community, list_name)
 
         return (community, member, lst)
+
+    def get_convenient_many(
+        self, list_names: t.Collection[ListNameStr | DEFAULT]
+    ) -> tuple[CommunityEntity, MemberEntity, dict[ListNameStr | DEFAULT, ListEntity]]:
+        """Every named list in one query. A name without a list is left out, so the
+        line naming it can fail with `get_named_or_raise`.
+        """
+
+        community, member = self._member_access_service.get_convenient(DEFAULT)
+
+        res: dict[ListNameStr | DEFAULT, ListEntity] = {}
+
+        if DEFAULT in list_names:
+            res[DEFAULT] = self.get_by_priority(community, member)
+
+        res.update(
+            self._list_repository.get_by_community_and_names(
+                community.community_id,
+                tuple(name for name in list_names if name is not DEFAULT),
+            )
+        )
+
+        return (community, member, res)
+
+    def get_named_or_raise(
+        self,
+        lists: t.Mapping[ListNameStr | DEFAULT, ListEntity],
+        list_name: ListNameStr | DEFAULT,
+    ) -> ListEntity:
+        lst = lists.get(list_name)
+
+        if lst is None:
+            raise NotFoundByName(Concept.LIST, list_name)
+
+        return lst
