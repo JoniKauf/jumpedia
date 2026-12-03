@@ -26,7 +26,9 @@ from jumpedia.domain.errors.business import (
     FileNotUtf8,
     FileTooBig,
     InvalidSlotForSlotType,
+    MemberAlreadyHasApiKey,
     MemberAlreadyHasTask,
+    MemberDoesNotHaveApiKey,
     MemberDoesNotHaveTask,
     NewCollectionUnfittingForExistingFieldSlots,
     NewNameEqualToCurrent,
@@ -502,6 +504,21 @@ async def handle_domain_error(
                 body += t"\n- {F.string(name)}: {F.string(str(count), embedded=False)}"
 
             await messages.error(interaction, t"File Line Counts Differ", body)
+
+        case MemberAlreadyHasApiKey():
+            await messages.error(
+                interaction,
+                t"{F.format(Concept.MEMBER)} Already Has {F.format(Concept.API_KEY)}",
+                t"The {F.full_mention(e.member)} already has an {F.format(Concept.API_KEY)}, which cannot be shown again!\n"
+                + t"If it got lost, nuke it and create a new one.",
+            )
+
+        case MemberDoesNotHaveApiKey():
+            await messages.error(
+                interaction,
+                t"{F.format(Concept.MEMBER)} Does Not Have {F.format(Concept.API_KEY)}",
+                t"The {F.full_mention(e.member)} does not have an {F.format(Concept.API_KEY)}!",
+            )
 
         case _:
             t.assert_never(e)

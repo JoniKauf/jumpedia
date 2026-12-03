@@ -67,6 +67,8 @@ type AnyBusinessErrorT = (
     | UnknownCommand
     | NoLinesInFile
     | FileLineCountsDiffer
+    | MemberAlreadyHasApiKey
+    | MemberDoesNotHaveApiKey
 )
 
 
@@ -364,3 +366,14 @@ class FileLineError(BusinessError):
     line_text: Str
     # The file the line is from. None if the error is about the line of every file.
     option_name: str | None = None
+
+
+# --- Api Key --- #
+@dataclass()
+class MemberAlreadyHasApiKey(BusinessError):
+    member: MemberEntity
+
+
+@dataclass()
+class MemberDoesNotHaveApiKey(BusinessError):
+    member: MemberEntity

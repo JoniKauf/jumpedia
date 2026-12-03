@@ -32,6 +32,7 @@ from jumpedia.interfaces.dsls.core.errors.lex import AnyLexErrorT
 from jumpedia.interfaces.dsls.core.errors.parse import AnyParseErrorT
 from jumpedia.interfaces.message import messages
 from jumpedia.interfaces.message.formatting import F
+from jumpedia.repositories.api_key import ApiKeyRepository
 from jumpedia.repositories.attribute import AttributeRepository
 from jumpedia.repositories.collection_entry import CollectionEntryRepository
 from jumpedia.repositories.community import CommunityRepository
@@ -44,6 +45,7 @@ from jumpedia.repositories.member_task import MemberTaskRepository
 from jumpedia.repositories.server import ServerRepository
 from jumpedia.repositories.task import TaskRepository
 from jumpedia.repositories.user import UserRepository
+from jumpedia.services.api_key import ApiKeyService
 from jumpedia.services.attribute import (
     AttributeAccessService,
     AttributePrepareService,
@@ -111,6 +113,7 @@ def _get_server_rank(member: discord.Member) -> ServerRank:
 def _create_public_services_object(
     session: Session, member: discord.Member
 ) -> PublicServices:
+    api_key_repository = ApiKeyRepository(session)
     attribute_repository = AttributeRepository(session)
     collection_entry_repository = CollectionEntryRepository(session)
     community_repository = CommunityRepository(session)
@@ -187,6 +190,12 @@ def _create_public_services_object(
         edit_mode_service, slot_type_service
     )
 
+    api_key_service = ApiKeyService(
+        api_key_repository,
+        community_access_service,
+        member_access_service,
+        permission_service,
+    )
     attribute_prepare_service = AttributePrepareService(
         attribute_access_service, permission_service
     )
@@ -317,6 +326,7 @@ def _create_public_services_object(
     )
 
     return PublicServices(
+        api_key=api_key_service,
         attribute=attribute_service,
         attribute_prepare=attribute_prepare_service,
         attribute_query=attribute_query_service,
@@ -376,11 +386,14 @@ async def _handle_error(
         raise AssertionError(f"'{e=}' is not any business or DSL error type")
 
 
-def with_context[T: BaseInterface, **P]() -> t.Callable[
+def with_context[T: BaseInterface, **P](*, ephemeral: bool = False) -> t.Callable[
     [FuncIn[T, P]],
     FuncOut[T, P],
 ]:
-    """Adapt the discord.py command callback to fit our needs."""
+    """Adapt the discord.py command callback to fit our needs.
+
+    With `ephemeral`, every answer of the command is only visible to its user.
+    """
 
     def decorator(
         func: FuncIn[T, P],
@@ -393,7 +406,7 @@ def with_context[T: BaseInterface, **P]() -> t.Callable[
             **kwargs: P.kwargs,
         ) -> None:
             try:
-                await interaction.response.defer()
+                await interaction.response.defer(ephemeral=ephemeral)
             except discord.NotFound:
                 # Sometimes happens when there is some kind of big lag.
                 # Ignore this request and just let the user redo it as we are too late

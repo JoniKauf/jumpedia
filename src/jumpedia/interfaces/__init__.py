@@ -3,6 +3,7 @@ import typing as t
 
 from discord.ext import commands
 
+from .api_key import ApiKeyInterface
 from .attribute import AttributeInterface, AttributesInterface
 from .community import CommunitiesInterface, CommunityInterface
 from .help import HelpInterface
@@ -27,6 +28,7 @@ async def setup(bot: commands.Bot):
     logger.info("Loading interfaces...")
 
     for cog in [
+        ApiKeyInterface,
         AttributeInterface,
         AttributesInterface,
         CommunityInterface,

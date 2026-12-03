@@ -39,6 +39,8 @@ class FormattableForms:
     @classmethod
     def from_formattable(cls, formattable: FormattableT) -> FormattableForms:
         match formattable:
+            case Concept.API_KEY:
+                return cls.from_singular_regular("api key")
             case Concept.ATTRIBUTE:
                 return cls.from_singular_regular("attribute")
             case Concept.ATTRIBUTE_KIND:

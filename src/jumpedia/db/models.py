@@ -2,6 +2,7 @@ import typing as t
 from datetime import UTC, datetime
 
 from sqlalchemy import (
+    BINARY,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -154,6 +155,19 @@ class MemberModel(BaseModel):
         ),
         *BaseModel.__table_args__,
     )
+
+
+# --- Api Key ---
+
+
+class ApiKeyModel(BaseModel):
+    __tablename__ = "api_key"
+
+    member_id: Mapped[MemberID] = mapped_column(
+        Integer, ForeignKey(MemberModel.member_id, ondelete="CASCADE"), primary_key=True
+    )
+
+    key_hash: Mapped[bytes] = mapped_column(BINARY(32), unique=True)
 
 
 # --- Attribute ---

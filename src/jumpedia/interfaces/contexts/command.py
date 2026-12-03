@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 import discord
 
+from jumpedia.services.api_key import ApiKeyService
 from jumpedia.services.attribute import (
     AttributePrepareService,
     AttributeQueryService,
@@ -27,6 +28,7 @@ from jumpedia.services.user import UserService
 
 @dataclass(frozen=True, slots=True)
 class PublicServices:
+    api_key: ApiKeyService
     attribute: AttributeService
     attribute_prepare: AttributePrepareService
     attribute_query: AttributeQueryService
