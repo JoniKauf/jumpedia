@@ -2,6 +2,7 @@ import enum
 
 
 class Concept(enum.Enum):
+    API = enum.auto()
     API_KEY = enum.auto()
     ATTRIBUTE = enum.auto()
     ATTRIBUTE_KIND = enum.auto()

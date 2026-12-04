@@ -305,7 +305,9 @@ class MemberTaskPrepareService:
     def bulk_give_to_user(
         self,
         target_user: UserRef | DEFAULT,
-        lines: t.Sequence[BulkLine[FieldSlotStr, RawFieldMappingT, ListNameStr | DEFAULT]]
+        lines: t.Sequence[
+            BulkLine[FieldSlotStr, RawFieldMappingT, ListNameStr | DEFAULT]
+        ],
     ) -> tuple[PreparedBulkGiveTasks, MemberEntity]:
         ATTRIBUTE_TYPES: t.Final = AttributeType.USER.as_set()
         ATTRIBUTE_KINDS: t.Final = AttributeKind.NONE_KINDED
@@ -423,7 +425,9 @@ class MemberTaskPrepareService:
         self,
         edit_mode: FieldMappingEditMode,
         target_user: UserRef | DEFAULT,
-        lines: t.Sequence[BulkLine[FieldSlotStr, RawFieldMappingT, ListNameStr | DEFAULT]],
+        lines: t.Sequence[
+            BulkLine[FieldSlotStr, RawFieldMappingT, ListNameStr | DEFAULT]
+        ],
     ) -> tuple[PreparedBulkEditMemberFieldMappings, MemberEntity]:
         ATTRIBUTE_TYPES: t.Final = AttributeType.USER.as_set()
         ATTRIBUTE_KINDS: t.Final = AttributeKind.NONE_KINDED

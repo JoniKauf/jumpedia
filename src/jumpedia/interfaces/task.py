@@ -261,7 +261,9 @@ class TaskInterface(
         )
         lines = bindings.bulk.rows(
             task_names,
-            await bindings.bulk.column(*expr.expr_eval(t"{list_name_file}"), ListNameStr, task_names),
+            await bindings.bulk.column(
+                *expr.expr_eval(t"{list_name_file}"), ListNameStr, task_names
+            ),
             await bindings.bulk.column(
                 *expr.expr_eval(t"{aliases_dsl_sequence_file}"),
                 # An empty line means no aliases, like "_".
@@ -298,8 +300,12 @@ class TaskInterface(
         )
         lines = bindings.bulk.rows(
             task_names,
-            await bindings.bulk.column(*expr.expr_eval(t"{new_task_name_file}"), FieldSlotStr, task_names),
-            await bindings.bulk.column(*expr.expr_eval(t"{list_name_file}"), ListNameStr, task_names),
+            await bindings.bulk.column(
+                *expr.expr_eval(t"{new_task_name_file}"), FieldSlotStr, task_names
+            ),
+            await bindings.bulk.column(
+                *expr.expr_eval(t"{list_name_file}"), ListNameStr, task_names
+            ),
         )
 
         await _run_bulk(
@@ -326,8 +332,14 @@ class TaskInterface(
         )
         lines = bindings.bulk.rows(
             task_names,
-            await bindings.bulk.column(*expr.expr_eval(t"{new_aliases_dsl_sequence_file}"), bindings.sequence.task_aliases, task_names),
-            await bindings.bulk.column(*expr.expr_eval(t"{list_name_file}"), ListNameStr, task_names),
+            await bindings.bulk.column(
+                *expr.expr_eval(t"{new_aliases_dsl_sequence_file}"),
+                bindings.sequence.task_aliases,
+                task_names,
+            ),
+            await bindings.bulk.column(
+                *expr.expr_eval(t"{list_name_file}"), ListNameStr, task_names
+            ),
         )
 
         await _run_bulk(
@@ -356,8 +368,14 @@ class TaskInterface(
         )
         lines = bindings.bulk.rows(
             task_names,
-            await bindings.bulk.column(*expr.expr_eval(t"{list_name_file}"), ListNameStr, task_names),
-            await bindings.bulk.column(*expr.expr_eval(t"{new_field_mapping_dsl_file}"), bindings.mapping.field_mapping, task_names),
+            await bindings.bulk.column(
+                *expr.expr_eval(t"{list_name_file}"), ListNameStr, task_names
+            ),
+            await bindings.bulk.column(
+                *expr.expr_eval(t"{new_field_mapping_dsl_file}"),
+                bindings.mapping.field_mapping,
+                task_names,
+            ),
         )
 
         await _run_bulk(
@@ -449,7 +467,11 @@ class TaskInterface(
         )
         lines = bindings.bulk.rows(
             task_syns,
-            await bindings.bulk.column(*expr.expr_eval(t"{new_user_field_mapping_file}"), bindings.mapping.field_mapping, task_syns),
+            await bindings.bulk.column(
+                *expr.expr_eval(t"{new_user_field_mapping_file}"),
+                bindings.mapping.field_mapping,
+                task_syns,
+            ),
             await _list_name_column(list_name_file, task_syns),
         )
 
@@ -584,9 +606,7 @@ async def _run_bulk[P](
     confirmation, and again once confirmed, right before it is written.
     """
 
-    message = await messages.bulk_confirmation(
-        ctx.interaction, question(prepare())
-    )
+    message = await messages.bulk_confirmation(ctx.interaction, question(prepare()))
 
     if message is None:
         return

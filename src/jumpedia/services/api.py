@@ -20,14 +20,14 @@ lazy from jumpedia.services.member import MemberAccessService
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class ApiKeyService:
+class ApiService:
     _api_key_repository: ApiKeyRepository
 
     _community_access_service: CommunityAccessService
     _member_access_service: MemberAccessService
     _permission_service: PermissionService
 
-    def create(
+    def create_key(
         self, community_name: CommunityNameStr, user: UserRef
     ) -> tuple[MemberEntity, ApiKey]:
         member = self._get_member_if_permitted(community_name, user)
@@ -42,7 +42,9 @@ class ApiKeyService:
 
         return (member, api_key)
 
-    def delete(self, community_name: CommunityNameStr, user: UserRef) -> MemberEntity:
+    def delete_key(
+        self, community_name: CommunityNameStr, user: UserRef
+    ) -> MemberEntity:
         member = self._get_member_if_permitted(community_name, user)
 
         if not self._api_key_repository.exists(member.member_id):

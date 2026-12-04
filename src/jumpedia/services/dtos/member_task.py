@@ -39,6 +39,8 @@ class PreparedBulkTakeTasks:
 class PreparedBulkEditMemberFieldMappings:
     # The whole user field mapping each edited given task ends up with.
     member_tasks: tuple[
-        tuple[MemberTaskEntity, AbstractFieldMappingEntityToStringT[UserAttributeTypeT]],
+        tuple[
+            MemberTaskEntity, AbstractFieldMappingEntityToStringT[UserAttributeTypeT]
+        ],
         ...,
     ]

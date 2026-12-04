@@ -301,7 +301,7 @@ class AttributeRepository(BaseRepository):
             return expr.expr(t).rsplit(".", 1)[-1]
 
         position_name = column_name(t"{AttributeModel.position}")
-        
+
         self._session.execute(text(f"USE {SCHEMA_NAME}"))
         self._session.execute(
             text(f"""

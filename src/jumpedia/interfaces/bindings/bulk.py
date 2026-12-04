@@ -122,7 +122,9 @@ def rows[A, B, C, D](
 ) -> tuple[BulkLine[A, B, C, D], ...]: ...
 
 
-def rows(column: Column[t.Any], /, *columns: Column[t.Any]) -> tuple[BulkLine[*tuple[t.Any, ...]], ...]:
+def rows(
+    column: Column[t.Any], /, *columns: Column[t.Any]
+) -> tuple[BulkLine[*tuple[t.Any, ...]], ...]:
     """Line n of every file becomes one line. The first file names the line in errors."""
 
     columns = (column, *columns)

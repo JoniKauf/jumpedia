@@ -11,16 +11,18 @@ from jumpedia.interfaces.message import messages
 from jumpedia.interfaces.message.formatting import F
 
 
-class ApiKeyInterface(
+class ApiInterface(
     BaseInterface,
-    group_name=cogs.cog_concept_to_group_name(Concept.API_KEY, plural=False),
+    group_name=cogs.cog_concept_to_group_name(Concept.API, plural=False),
 ):
-    @app_commands.command()
+    key_group = app_commands.Group(name="key", description="...")
+
+    @key_group.command(name="create")
     @with_context(ephemeral=True)
-    async def create(
+    async def key_create(
         self, ctx: CommandContext, community_name: str, user: discord.User
     ) -> None:
-        member, api_key = ctx.services.api_key.create(
+        member, api_key = ctx.services.api.create_key(
             CommunityNameStr(community_name), user_ref.user_ref(user)
         )
 
@@ -31,12 +33,12 @@ class ApiKeyInterface(
             + t"It will not be shown again!",
         )
 
-    @app_commands.command()
+    @key_group.command(name="nuke")
     @with_context(ephemeral=True)
-    async def nuke(
+    async def key_nuke(
         self, ctx: CommandContext, community_name: str, user: discord.User
     ) -> None:
-        member = ctx.services.api_key.delete(
+        member = ctx.services.api.delete_key(
             CommunityNameStr(community_name), user_ref.user_ref(user)
         )
 

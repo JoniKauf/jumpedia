@@ -45,7 +45,7 @@ from jumpedia.repositories.member_task import MemberTaskRepository
 from jumpedia.repositories.server import ServerRepository
 from jumpedia.repositories.task import TaskRepository
 from jumpedia.repositories.user import UserRepository
-from jumpedia.services.api_key import ApiKeyService
+from jumpedia.services.api import ApiService
 from jumpedia.services.attribute import (
     AttributeAccessService,
     AttributePrepareService,
@@ -190,7 +190,7 @@ def _create_public_services_object(
         edit_mode_service, slot_type_service
     )
 
-    api_key_service = ApiKeyService(
+    api_key_service = ApiService(
         api_key_repository,
         community_access_service,
         member_access_service,
@@ -326,7 +326,7 @@ def _create_public_services_object(
     )
 
     return PublicServices(
-        api_key=api_key_service,
+        api=api_key_service,
         attribute=attribute_service,
         attribute_prepare=attribute_prepare_service,
         attribute_query=attribute_query_service,
@@ -357,8 +357,6 @@ type FuncIn[T, **P] = t.Callable[
 type FuncOut[T, **P] = t.Callable[
     t.Concatenate[T, discord.Interaction, P], ts.CoroutineType[None, None, None]
 ]
-
-
 
 
 async def _handle_error(
