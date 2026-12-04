@@ -6,7 +6,7 @@ from jumpedia.domain.errors.business import (
     MemberAlreadyHasApiKey,
     MemberDoesNotHaveApiKey,
 )
-from jumpedia.domain.value_objects.api_key import ApiKey
+from jumpedia.domain.value_objects.api_key import NakedApiKey
 from jumpedia.domain.value_objects.community import CommunityNameStr
 
 lazy from jumpedia.repositories.api_key import ApiKeyRepository
@@ -29,14 +29,14 @@ class ApiService:
 
     def create_key(
         self, community_name: CommunityNameStr, user: UserRef
-    ) -> tuple[MemberEntity, ApiKey]:
+    ) -> tuple[MemberEntity, NakedApiKey]:
         member = self._get_member_if_permitted(community_name, user)
 
         # Replacing a key would break every program using it
         if self._api_key_repository.exists(member.member_id):
             raise MemberAlreadyHasApiKey(member)
 
-        api_key = ApiKey.generate()
+        api_key = NakedApiKey.generate()
 
         self._api_key_repository.create(ApiKeyInsert(member.member_id, api_key.hash))
 

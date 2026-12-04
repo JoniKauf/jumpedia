@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-
+import typing as t
 from jumpedia.domain.entities.community import CommunityEntity
 from jumpedia.domain.entities.list import ListEntity
 from jumpedia.domain.entities.member import MemberEntity
@@ -17,7 +17,7 @@ from jumpedia.repositories.list import ListRepository
 
 lazy from jumpedia.repositories.member import MemberRepository
 lazy from jumpedia.services.community import CommunityAccessService
-lazy from jumpedia.services.contexts.interacting_user import InteractingUserContext
+lazy from jumpedia.services.contexts import AnyInteractionContextT, MemberInteractionContext, ServerInteractionContext
 from jumpedia.services.dtos.member import (
     CommunityRankEdited,
     MemberInfo,
@@ -103,10 +103,11 @@ class MemberService:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class MemberQueryService:
-    _ctx: InteractingUserContext
+    _ctx: AnyInteractionContextT
 
     _community_repository: CommunityRepository
     _list_repository: ListRepository
+    _member_repository: MemberRepository
 
     _member_existence_service: MemberExistenceService
     _user_access_service: UserAccessService
@@ -116,18 +117,33 @@ class MemberQueryService:
 
         del user
 
+        community: CommunityEntity | None = None
         server_rank: ServerRank | UNKNOWN = UNKNOWN
-        member_info: MemberInfo | None = None
-
-        community = self._community_repository.get_by_server_id(self._ctx.server_id)
-
         member_entity: MemberEntity | None = None
 
-        if community is not None:
-            member_entity = self._member_existence_service.get_or_create(
-                MemberInsert(user_entity, community.community_id)
-            )
+        match self._ctx:
+            case ServerInteractionContext() as ctx:
+                community = self._community_repository.get_by_server_id(ctx.server_id)
 
+                if community is not None:
+                    member_entity = self._member_existence_service.get_or_create(
+                        MemberInsert(user_entity, community.community_id)
+                    )
+
+                server_rank = ctx.server_rank
+
+            case MemberInteractionContext() as ctx:
+                member_entity = self._member_repository.get_by_member_id_or_raise(ctx.member_id)
+                community = self._community_repository.get_by_community_id(member_entity.community_id)
+
+                assert community is not None
+
+            case _:
+                t.assert_never(self._ctx)
+
+        member_info: MemberInfo | None = None
+
+        if member_entity is not None:
             selected_list = (
                 None
                 if member_entity.selected_list_id is None
@@ -144,7 +160,7 @@ class MemberQueryService:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class MemberAccessService:
-    _ctx: InteractingUserContext
+    _ctx: AnyInteractionContextT
 
     _member_repository: MemberRepository
 
@@ -180,9 +196,17 @@ class MemberAccessService:
     def get_or_create_current_with_defaults(
         self, community: CommunityEntity
     ) -> MemberEntity:
-        return self._member_existence_service.get_or_create(
-            MemberInsert(self._ctx.user, community.community_id)
-        )
+        match self._ctx:
+            case ServerInteractionContext() as ctx:
+                return self._member_existence_service.get_or_create(
+                    MemberInsert(ctx.user, community.community_id)
+                )
+
+            case MemberInteractionContext() as ctx:
+                return self._member_repository.get_by_member_id_or_raise(ctx.member_id)
+
+            case _:
+                t.assert_never(self._ctx)
 
     def get_convenient(
         self, community_name: CommunityNameStr | DEFAULT

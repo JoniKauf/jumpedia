@@ -45,6 +45,14 @@ class MemberRepository(BaseRepository):
 
         return member_model_to_entity(member_obj, user.user_model_to_entity(user_obj))
 
+    def get_by_member_id_or_raise(self, member_id: MemberID) -> MemberEntity:
+        obj = self.get_by_member_id(member_id)
+
+        if obj is None:
+            raise NotFoundById(MemberEntity, member_id)
+
+        return obj
+    
     def get_by_user_and_community_id(
         self, user: UserEntity, community_id: CommunityID
     ) -> MemberEntity | None:

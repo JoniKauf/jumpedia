@@ -50,7 +50,7 @@ lazy from jumpedia.repositories.field_slot import FieldSlotRepository
 from jumpedia.repositories.task import TaskRepository
 
 lazy from jumpedia.services.community import CommunityAccessService
-lazy from jumpedia.services.contexts.interacting_user import InteractingUserContext
+lazy from jumpedia.services.contexts import ServerInteractionContext
 from jumpedia.services.dtos.attribute import (
     AttributeInfo,
     AttributeSummary,
@@ -627,8 +627,6 @@ class AttributeQueryService:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class AttributeAccessService:
-    _ctx: InteractingUserContext
-
     _repository: AttributeRepository
 
     _list_access_service: ListAccessService

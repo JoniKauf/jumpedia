@@ -12,7 +12,7 @@ from jumpedia.domain.errors.business import (
     NotAllowed,
     UserAlreadyHasRank,
 )
-from jumpedia.services.contexts.interacting_user import InteractingUserContext
+from jumpedia.services.contexts import ServerInteractionContext
 from jumpedia.services.dtos.user import UserRef
 
 # --- Do not dare touch this. You will be banned. --- #
@@ -21,7 +21,7 @@ JONIKAUF_ID: t.Final[int] = 679564566769827841
 
 @dataclass(frozen=True, slots=True, eq=False)
 class PermissionService:
-    _ctx: InteractingUserContext
+    _ctx: ServerInteractionContext
 
     def ensure_meta_rank(self, required: MetaRank, user: UserEntity | None) -> None:
         user = user or self._ctx.user

@@ -167,6 +167,7 @@ class ApiKeyModel(BaseModel):
         Integer, ForeignKey(MemberModel.member_id, ondelete="CASCADE"), primary_key=True
     )
 
+    # Theoretically possible to collide. Probabilistically impossible though.
     key_hash: Mapped[bytes] = mapped_column(BINARY(32), unique=True)
 
 

@@ -1,6 +1,5 @@
-import typing as t
-
 import types as ts
+import typing as t
 
 from sqlalchemy import func, select
 
@@ -48,7 +47,7 @@ class ListRepository(BaseRepository):
 
     def get_by_community_and_names(
         self, community_id: CommunityID, names: t.Collection[ListNameStr]
-    ) -> dict[ListNameStr, ListEntity]:
+    ) -> t.Mapping[ListNameStr, ListEntity]:
         stmt = select(ListModel).where(
             ListModel.community_id == community_id,
             ListModel.name_hash.in_(name.hash for name in names),

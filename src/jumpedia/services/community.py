@@ -25,7 +25,7 @@ lazy from jumpedia.repositories.list import ListRepository
 lazy from jumpedia.repositories.member import MemberRepository
 lazy from jumpedia.repositories.server import ServerRepository
 lazy from jumpedia.repositories.task import TaskRepository
-lazy from jumpedia.services.contexts.interacting_user import InteractingUserContext
+lazy from jumpedia.services.contexts import AnyInteractionContextT, MemberInteractionContext, ServerInteractionContext
 from jumpedia.services.dtos.community import (
     CommunityInfo,
     CommunitySummary,
@@ -41,7 +41,7 @@ from jumpedia.services.user import UserExistenceService
 
 @dataclass(frozen=True, slots=True, eq=False)
 class CommunityService:
-    _ctx: InteractingUserContext
+    _ctx: AnyInteractionContextT
 
     _community_repository: CommunityRepository
     _server_repository: ServerRepository
@@ -66,16 +66,25 @@ class CommunityService:
         if existing is not None:
             raise SynAlreadyTaken(existing, name, False, False)
 
-        existing = self._community_repository.get_by_server_id(self._ctx.server_id)
-
-        if existing is not None:
-            raise ServerAlreadyConnectedToACommunity(self._ctx.server_id, existing)
-
         del existing
 
-        community = self._community_repository.create(CommunityInsert(name, limits))
+        if isinstance(self._ctx, MemberInteractionContext):
+            community = self._community_repository.create(CommunityInsert(name, limits))
+        
+        elif isinstance(self._ctx, ServerInteractionContext):
+            existing = self._community_repository.get_by_server_id(self._ctx.server_id)
 
-        self._server_repository.link(community, self._ctx.server_id)
+            if existing is not None:
+                raise ServerAlreadyConnectedToACommunity(self._ctx.server_id, existing)
+
+            del existing
+
+            community = self._community_repository.create(CommunityInsert(name, limits)) 
+
+            self._server_repository.link(community, self._ctx.server_id)
+
+        else:
+            t.assert_never(self._ctx)
 
         self._member_existence_service.get_or_create(
             MemberInsert(
@@ -212,9 +221,10 @@ class CommunityQueryService:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class CommunityAccessService:
-    _ctx: InteractingUserContext
+    _ctx: AnyInteractionContextT
 
     _community_repository: CommunityRepository
+    _member_repository: MemberRepository
 
     def get_by_name_or_raise(self, name: CommunityNameStr) -> CommunityEntity:
         community = self._community_repository.get_by_name(name)
@@ -225,7 +235,22 @@ class CommunityAccessService:
         return community
 
     def get_current_or_raise(self) -> CommunityEntity:
-        community = self._community_repository.get_by_server_id(self._ctx.server_id)
+        community: CommunityEntity | None
+
+        match self._ctx:
+            case ServerInteractionContext() as ctx:
+                community = self._community_repository.get_by_server_id(ctx.server_id)
+
+            case MemberInteractionContext() as ctx:
+                # TODO:
+                # Improve calling, since this is always called by get_convenient, which
+                # intern is used by get_convenient of member. Therefore we fetch the
+                # member multiple times. Could be logically improved. This alone also
+                # adds the member_repository dependency.
+                member = self._member_repository.get_by_member_id_or_raise(ctx.member_id)
+                community = self._community_repository.get_by_community_id(member.community_id)
+
+                assert community is not None
 
         if community is None:
             raise NotInCommunity()

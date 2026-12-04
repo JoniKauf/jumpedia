@@ -6,7 +6,7 @@ from jumpedia.domain.sentinels.default import DEFAULT
 from jumpedia.repositories.dtos.user import UserInsert
 
 lazy from jumpedia.repositories.user import UserRepository
-lazy from jumpedia.services.contexts.interacting_user import InteractingUserContext
+lazy from jumpedia.services.contexts import ServerInteractionContext
 from jumpedia.services.dtos.user import MetaRankEdited, UserRef
 
 lazy from jumpedia.services.internal.permission import PermissionService
@@ -37,7 +37,7 @@ class UserService:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class UserAccessService:
-    _ctx: InteractingUserContext
+    _ctx: ServerInteractionContext
 
     _user_existence_service: UserExistenceService
 

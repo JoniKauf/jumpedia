@@ -8,13 +8,13 @@ from jumpedia.domain.value_objects.community import CommunityNameStr
 lazy from jumpedia.repositories.community import CommunityRepository
 lazy from jumpedia.repositories.server import ServerRepository
 lazy from jumpedia.services.community import CommunityAccessService
-lazy from jumpedia.services.contexts.interacting_user import InteractingUserContext
+lazy from jumpedia.services.contexts import ServerInteractionContext
 lazy from jumpedia.services.internal.permission import PermissionService
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class ServerService:
-    _ctx: InteractingUserContext
+    _ctx: ServerInteractionContext
 
     _community_repository: CommunityRepository
     _server_repository: ServerRepository
