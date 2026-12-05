@@ -7,6 +7,7 @@ from jumpedia.domain.typing.user import UserID
 from jumpedia.domain.value_objects.string import RealStr
 from jumpedia.domain.value_objects.user import UserNameStr
 from jumpedia.repositories.dtos.user import UserInsert
+from jumpedia.services.dtos.user import UserData
 
 from .base import BaseRepository
 
@@ -20,9 +21,17 @@ def user_model_to_entity(model: UserModel) -> UserEntity:
 
 
 class UserRepository(BaseRepository):
-    def get_by_id(self, user_id: UserID) -> UserEntity | None:
+    def get_by_user_id(self, user_id: UserID) -> UserEntity | None:
         obj = self._session.get(UserModel, user_id)
         return None if obj is None else user_model_to_entity(obj)
+
+    def get_by_user_id_or_raise(self, user_id: UserID) -> UserEntity:
+        obj = self.get_by_user_id(user_id)
+
+        if obj is None:
+            raise NotFoundById(UserEntity, user_id)
+
+        return obj
 
     def create(self, user: UserInsert) -> UserEntity:
         obj = UserModel(

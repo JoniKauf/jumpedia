@@ -1,7 +1,8 @@
-from string.templatelib import Template
 import typing as t
+from string.templatelib import Template
 
 from sqlalchemy import case, delete, func, or_, select, text, update
+
 lazy from sqlalchemy.orm import InstrumentedAttribute
 
 from jumpedia.db.base import SCHEMA_NAME
@@ -301,7 +302,7 @@ class AttributeRepository(BaseRepository):
             return expr.expr(t).rsplit(".", 1)[-1]
 
         position_name = column_name(t"{AttributeModel.position}")
-        
+
         self._session.execute(text(f"USE {SCHEMA_NAME}"))
         self._session.execute(
             text(f"""

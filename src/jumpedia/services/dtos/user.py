@@ -6,9 +6,14 @@ from jumpedia.domain.value_objects.user import UserNameStr
 
 
 @dataclass(frozen=True, slots=True)
-class UserRef:
-    id: UserID
-    name: UserNameStr
+class BasicUserData:
+    user_id: UserID
+    user_name: UserNameStr
+
+
+@dataclass(frozen=True, slots=True)
+class UserData(BasicUserData):
+    meta_rank: MetaRank = MetaRank.DEFAULT
 
 
 @dataclass(frozen=True, slots=True)

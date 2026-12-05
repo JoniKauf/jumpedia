@@ -2,7 +2,7 @@ import typing as t
 from dataclasses import dataclass, field
 
 
-@dataclass(init=False, frozen=True, slots=True)
+@dataclass(frozen=True, slots=True)
 class BaseEntity[*Ts]:
     key: tuple[*Ts]
 

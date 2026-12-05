@@ -9,4 +9,4 @@ from jumpedia.domain.value_objects.user import UserNameStr
 class UserInsert:
     id: UserID
     name: UserNameStr
-    meta_rank: MetaRank = MetaRank.DEFAULT
+    meta_rank: MetaRank

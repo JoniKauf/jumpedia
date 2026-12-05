@@ -85,6 +85,16 @@ class CommunityRepository(BaseRepository):
         obj = self._session.scalar(stmt)
         return None if obj is None else community_model_to_entity(obj)
 
+    def get_by_community_id_or_raise(
+        self, community_id: CommunityID
+    ) -> CommunityEntity:
+        obj = self._session.get(CommunityEntity, community_id)
+
+        if obj is None:
+            raise NotFoundById(CommunityEntity, community_id)
+
+        return obj
+
     def get_default_selected_list(self, community_id: CommunityID) -> ListEntity | None:
         stmt = select(ListModel).where(
             ListModel.list_id
@@ -109,10 +119,3 @@ class CommunityRepository(BaseRepository):
         obj.default_selected_list_id = default_selected_list_id
 
         self._session.flush()
-
-    def lock(self, community_id: int) -> None:
-        self._session.execute(
-            select(CommunityModel)
-            .where(CommunityModel.community_id == community_id)
-            .with_for_update()
-        )

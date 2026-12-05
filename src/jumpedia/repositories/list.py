@@ -1,6 +1,5 @@
-import typing as t
-
 import types as ts
+import typing as t
 
 from sqlalchemy import func, select
 
@@ -41,6 +40,14 @@ class ListRepository(BaseRepository):
         obj = self._session.get(ListModel, list_id)
         return None if obj is None else list_model_to_entity(obj)
 
+    def get_by_id_or_raise(self, list_id: ListID) -> ListEntity:
+        obj = self.get_by_id(list_id)
+
+        if obj is None:
+            raise NotFoundById(ListEntity, list_id)
+
+        return obj
+
     def get_by_community_and_name(
         self, community_id: CommunityID, name: ListNameStr
     ) -> ListEntity | None:
@@ -48,7 +55,7 @@ class ListRepository(BaseRepository):
 
     def get_by_community_and_names(
         self, community_id: CommunityID, names: t.Collection[ListNameStr]
-    ) -> dict[ListNameStr, ListEntity]:
+    ) -> t.Mapping[ListNameStr, ListEntity]:
         stmt = select(ListModel).where(
             ListModel.community_id == community_id,
             ListModel.name_hash.in_(name.hash for name in names),

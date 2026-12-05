@@ -3,6 +3,7 @@
 import typing as t
 from dataclasses import dataclass
 
+from jumpedia.domain.entities.api_key import ApiKeyEntity
 from jumpedia.domain.entities.attribute import AttributeEntity
 
 lazy from jumpedia.domain.entities.member import MemberEntity
@@ -10,13 +11,19 @@ lazy from jumpedia.domain.entities.task import TaskEntity
 from jumpedia.domain.enums.attribute import AttributeSlotType
 from jumpedia.domain.enums.concept import Concept
 
-lazy from jumpedia.domain.enums.rank import AnyRankT
+lazy from jumpedia.domain.enums.rank import (
+    AnyRankT,
+    CommunityRank,
+    MetaRank,
+    ServerRank,
+)
 lazy from jumpedia.domain.typing.collection_entry import (
     AbstractCollectionT,
     FrozenCollectionT,
 )
 from jumpedia.domain.typing.entity import NamedEntityT
 
+from jumpedia.domain.value_objects.api_key import NakedApiKey
 lazy from jumpedia.domain.value_objects.field_slot import FieldSlotStr
 lazy from jumpedia.domain.entities.community import CommunityEntity
 lazy from jumpedia.domain.value_objects.string import Str
@@ -50,7 +57,7 @@ type AnyBusinessErrorT = (
     | SynsNotUnique
     | NotUniqueValuesAndAliasesAcrossCollection
     | CommunityLimitOutOfRange
-    | ApiUnreachable
+    | PasteApiUnreachable
     | NotDoableForKindedAttribute
     | AttributeMentionedMoreThanOnce
     | AttributeNotMentioned
@@ -67,6 +74,10 @@ type AnyBusinessErrorT = (
     | UnknownCommand
     | NoLinesInFile
     | FileLineCountsDiffer
+    | MemberAlreadyHasApiKey
+    | MemberDoesNotHaveApiKey
+    | InvalidApiKey
+    | ListMustBeSpecified
 )
 
 
@@ -115,9 +126,9 @@ class NoDefaultSelectedList(BusinessError):
 
 # --- Permission --- #
 @dataclass()
-class NotAllowed(BusinessError):
-    rank: AnyRankT
-    required: AnyRankT
+class NotAllowed[T: (MetaRank, CommunityRank, ServerRank)](BusinessError):
+    rank: T
+    required: T
 
 
 # --- Not Found --- #
@@ -260,7 +271,7 @@ class CommunityLimitOutOfRange(BusinessError):
 
 
 @dataclass()
-class ApiUnreachable(BusinessError):
+class PasteApiUnreachable(BusinessError):
     api: Str
 
 
@@ -364,3 +375,26 @@ class FileLineError(BusinessError):
     line_text: Str
     # The file the line is from. None if the error is about the line of every file.
     option_name: str | None = None
+
+
+# --- Api --- #
+@dataclass()
+class MemberAlreadyHasApiKey(BusinessError):
+    member: MemberEntity
+
+
+@dataclass()
+class MemberDoesNotHaveApiKey(BusinessError):
+    member: MemberEntity
+
+
+@dataclass()
+class InvalidApiKey(BusinessError):
+    # API key should NOT be shown!
+    # We only need the information that it is wrong, not what it looks like.
+    pass
+
+
+@dataclass()
+class ListMustBeSpecified(BusinessError):
+    pass

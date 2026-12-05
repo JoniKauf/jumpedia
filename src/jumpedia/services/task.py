@@ -20,7 +20,7 @@ from jumpedia.domain.errors.business import (
     SynAlreadyTaken,
     SynsNotUnique,
 )
-from jumpedia.domain.sentinels.default import DEFAULT
+from jumpedia.domain.sentinels.default import CTX_DEFAULT
 from jumpedia.domain.typing.attribute import (
     SlotTypeT,
     TaskAttributeTypeT,
@@ -89,12 +89,12 @@ class TaskService:
         field_mapping: RawFieldMappingT,
     ) -> TaskEntity:
         # --- Get Data --- #
-        community, member, lst = self._list_access_service.get_convenient(
-            DEFAULT, list_name
+        community, lst = self._list_access_service.get_convenient(
+            CTX_DEFAULT, list_name
         )
 
         # --- Verify Rank --- #
-        self._permission_service.ensure_community_rank(member, CommunityRank.HELPER)
+        self._permission_service.ensure_community_rank(CommunityRank.HELPER)
 
         # --- Verify Limits And Syn Uniqueness --- #
         self._task_access_service.verify_new_task(
@@ -163,11 +163,11 @@ class TaskService:
     def edit_name(
         self, task_name: FieldSlotStr, new_name: FieldSlotStr, list_name: ListNameStr
     ) -> FieldSlotStr:
-        _, member, lst, task = self._task_access_service.get_convenient(
-            DEFAULT, list_name, task_name, True
+        _, lst, task = self._task_access_service.get_convenient(
+            CTX_DEFAULT, list_name, task_name, True
         )
 
-        self._permission_service.ensure_community_rank(member, CommunityRank.MODERATOR)
+        self._permission_service.ensure_community_rank(CommunityRank.MODERATOR)
 
         self._task_access_service.verify_new_name(
             task,
@@ -186,11 +186,11 @@ class TaskService:
         task_name: FieldSlotStr,
         list_name: ListNameStr,
     ) -> TaskEntity:
-        community, member, lst, task = self._task_access_service.get_convenient(
-            DEFAULT, list_name, task_name, True
+        community, lst, task = self._task_access_service.get_convenient(
+            CTX_DEFAULT, list_name, task_name, True
         )
 
-        self._permission_service.ensure_community_rank(member, CommunityRank.MODERATOR)
+        self._permission_service.ensure_community_rank(CommunityRank.MODERATOR)
 
         current_aliases = self._task_repository.get_aliases_by_task_id(task.task_id)
         new_aliases = self._task_access_service.get_new_aliases(
@@ -224,11 +224,11 @@ class TaskService:
         task_name: FieldSlotStr,
         list_name: ListNameStr,
     ) -> TaskEntity:
-        _, member, lst, task = self._task_access_service.get_convenient(
-            DEFAULT, list_name, task_name, True
+        _, lst, task = self._task_access_service.get_convenient(
+            CTX_DEFAULT, list_name, task_name, True
         )
 
-        self._permission_service.ensure_community_rank(member, CommunityRank.MODERATOR)
+        self._permission_service.ensure_community_rank(CommunityRank.MODERATOR)
 
         ATTRIBUTE_TYPES: t.Final = AttributeType.TASK.as_set()
         ATTRIBUTE_KINDS: t.Final = AttributeKind.NONE_KINDED
@@ -352,11 +352,11 @@ class TaskPrepareService:
     def delete(
         self, task_name: FieldSlotStr, list_name: ListNameStr
     ) -> tuple[PreparedDeleteTask, ListEntity, TaskEntity]:
-        _, member, lst, task = self._task_access_service.get_convenient(
-            DEFAULT, list_name, task_name, True
+        _, lst, task = self._task_access_service.get_convenient(
+            CTX_DEFAULT, list_name, task_name, True
         )
 
-        self._permission_service.ensure_community_rank(member, CommunityRank.MODERATOR)
+        self._permission_service.ensure_community_rank(CommunityRank.MODERATOR)
 
         return PreparedDeleteTask(task.task_id), lst, task
 
@@ -635,23 +635,27 @@ class TaskPrepareService:
 
     def _get_lists(
         self, list_names: t.Collection[ListNameStr], rank: CommunityRank
-    ) -> tuple[CommunityEntity, dict[ListNameStr | DEFAULT, ListEntity], set[ListID]]:
+    ) -> tuple[
+        CommunityEntity, dict[ListNameStr | CTX_DEFAULT, ListEntity], set[ListID]
+    ]:
         """Every list named in the files, after checking the rank the command needs."""
 
-        community, member, lists = self._list_access_service.get_convenient_many(
+        community, lists = self._list_access_service.get_convenient_many(
             list_names
         )
 
-        self._permission_service.ensure_community_rank(member, rank)
+        self._permission_service.ensure_community_rank(rank)
 
         return (community, lists, {lst.list_id for lst in lists.values()})
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class TaskQueryService:
-    _field_mapping_service: FieldMappingService
+class TaskQueryService[ListDefaultT: (CTX_DEFAULT, t.Never) = t.Never]:
+    _field_mapping_service: FieldMappingService[ListDefaultT]
 
-    def get_info(self, syn: FieldSlotStr, list_name: ListNameStr | DEFAULT) -> TaskInfo:
+    def get_info(
+        self, syn: FieldSlotStr, list_name: ListNameStr | ListDefaultT
+    ) -> TaskInfo:
         return self._field_mapping_service.get_info(syn, list_name)
 
     def get_summaries(
@@ -659,7 +663,7 @@ class TaskQueryService:
         filter: FilterT | None,
         sort: t.Sequence[tuple[AttributeSynStr, bool]],
         yield_: t.Sequence[AttributeSynStr],
-        list_name: ListNameStr | DEFAULT,
+        list_name: ListNameStr | CTX_DEFAULT,
     ) -> frozendict[
         AttributeEntity[TaskAttributeTypeT],
         tuple[tuple[SlotTypeT, ...], ...],
@@ -670,11 +674,11 @@ class TaskQueryService:
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class TaskAccessService:
+class TaskAccessService[ListDefaultT: (CTX_DEFAULT, t.Never) = t.Never]:
     _task_repository: TaskRepository
 
     _edit_mode_service: EditModeService
-    _list_access_service: ListAccessService
+    _list_access_service: ListAccessService[ListDefaultT]
     _strs_service: StrsService
 
     def get_by_list_and_name_or_raise(
@@ -843,12 +847,12 @@ class TaskAccessService:
 
     def get_convenient(
         self,
-        community_name: CommunityNameStr | DEFAULT,
-        list_name: ListNameStr | DEFAULT,
+        community_name: CommunityNameStr | CTX_DEFAULT,
+        list_name: ListNameStr | ListDefaultT,
         task_syn: FieldSlotStr,
         task_only_by_name: bool,
-    ) -> tuple[CommunityEntity, MemberEntity, ListEntity, TaskEntity]:
-        community, member, lst = self._list_access_service.get_convenient(
+    ) -> tuple[CommunityEntity, ListEntity, TaskEntity]:
+        community, lst = self._list_access_service.get_convenient(
             community_name, list_name
         )
         task = (
@@ -857,7 +861,7 @@ class TaskAccessService:
             else self.get_by_list_and_syn_or_raise(lst, task_syn)
         )
 
-        return (community, member, lst, task)
+        return (community, lst, task)
 
 
 def _split_syn_to_task(

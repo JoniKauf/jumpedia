@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 import typing as t
 
 from jumpedia.domain.enums.concept import Concept
