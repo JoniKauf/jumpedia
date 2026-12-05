@@ -52,7 +52,7 @@ from jumpedia.services.dtos.member_task import (
     PreparedBulkGiveTasks,
     PreparedBulkTakeTasks,
 )
-from jumpedia.services.dtos.user import UserRef
+from jumpedia.services.dtos.user import BasicUserData
 from jumpedia.services.internal.bulk import blame
 
 lazy from jumpedia.services.internal.field_mapping import (
@@ -80,7 +80,7 @@ class MemberTaskService:
         syn: FieldSlotStr,
         list_name: ListNameStr | DEFAULT,
         user_field_mapping: RawFieldMappingT,
-        target_user: UserRef | DEFAULT,
+        target_user: BasicUserData | DEFAULT,
     ) -> tuple[MemberEntity, TaskEntity]:
         _, actor_member, lst, task = self._task_access_service.get_convenient(
             DEFAULT, list_name, syn, False
@@ -148,7 +148,7 @@ class MemberTaskService:
         self,
         task_syn: FieldSlotStr,
         list_name: ListNameStr | DEFAULT,
-        target_user: UserRef | DEFAULT,
+        target_user: BasicUserData | DEFAULT,
     ) -> tuple[MemberEntity, TaskEntity]:
         _, actor_member, _, task = self._task_access_service.get_convenient(
             DEFAULT, list_name, task_syn, False
@@ -175,7 +175,7 @@ class MemberTaskService:
         self,
         new_member_field_mapping: RawFieldMappingT,
         edit_mode: FieldMappingEditMode,
-        target_user: UserRef | DEFAULT,
+        target_user: BasicUserData | DEFAULT,
         task_syn: FieldSlotStr,
         list_name: ListNameStr | DEFAULT,
     ) -> tuple[MemberEntity, TaskEntity]:
@@ -304,7 +304,7 @@ class MemberTaskPrepareService:
 
     def bulk_give_to_user(
         self,
-        target_user: UserRef | DEFAULT,
+        target_user: BasicUserData | DEFAULT,
         lines: t.Sequence[
             BulkLine[FieldSlotStr, RawFieldMappingT, ListNameStr | DEFAULT]
         ],
@@ -373,7 +373,7 @@ class MemberTaskPrepareService:
 
     def bulk_take_from_user(
         self,
-        target_user: UserRef | DEFAULT,
+        target_user: BasicUserData | DEFAULT,
         lines: t.Sequence[BulkLine[FieldSlotStr, ListNameStr | DEFAULT]],
     ) -> tuple[PreparedBulkTakeTasks, MemberEntity]:
         # --- Get Data --- #
@@ -424,7 +424,7 @@ class MemberTaskPrepareService:
     def bulk_edit_member_field_mapping(
         self,
         edit_mode: FieldMappingEditMode,
-        target_user: UserRef | DEFAULT,
+        target_user: BasicUserData | DEFAULT,
         lines: t.Sequence[
             BulkLine[FieldSlotStr, RawFieldMappingT, ListNameStr | DEFAULT]
         ],
@@ -511,7 +511,7 @@ class MemberTaskPrepareService:
     def _get_lists(
         self,
         list_names: t.Collection[ListNameStr | DEFAULT],
-        target_user: UserRef | DEFAULT,
+        target_user: BasicUserData | DEFAULT,
     ) -> tuple[
         MemberEntity,
         MemberEntity,
@@ -545,7 +545,7 @@ class MemberTaskQueryService:
     def get_info(
         self,
         syn: FieldSlotStr,
-        target_user: UserRef | DEFAULT,
+        target_user: BasicUserData | DEFAULT,
         list_name: ListNameStr | DEFAULT,
     ) -> MemberTaskInfo:
         return self._field_mapping_service.get_info(syn, list_name, target_user)
@@ -555,7 +555,7 @@ class MemberTaskQueryService:
         filter: FilterT | None,
         sort: t.Sequence[tuple[AttributeSynStr, bool]],
         yield_: t.Sequence[AttributeSynStr],
-        target_user: UserRef | DEFAULT,
+        target_user: BasicUserData | DEFAULT,
         list_name: ListNameStr | DEFAULT,
     ) -> frozendict[
         AttributeEntity[AnyAttributeTypeT],
@@ -570,7 +570,7 @@ class MemberTaskQueryService:
         filter: FilterT | None,
         sort: t.Sequence[tuple[AttributeSynStr, bool]],
         yield_: t.Sequence[AttributeSynStr],
-        target_user: UserRef | DEFAULT,
+        target_user: BasicUserData | DEFAULT,
         list_name: ListNameStr | DEFAULT,
     ) -> frozendict[
         AttributeEntity[TaskAttributeTypeT],
@@ -589,7 +589,7 @@ class MemberTaskAccessService:
     _task_access_service: TaskAccessService
 
     def get_member_task_or_raise(
-        self, target_user: UserRef | DEFAULT, community_id: CommunityID, task_id: TaskID
+        self, target_user: BasicUserData | DEFAULT, community_id: CommunityID, task_id: TaskID
     ) -> tuple[MemberEntity, MemberTaskEntity]:
         target_member = self._member_access_service.get_or_create_with_user_ref(
             target_user, community_id
@@ -609,7 +609,7 @@ class MemberTaskAccessService:
         list_name: ListNameStr | DEFAULT,
         task_syn: FieldSlotStr,
         task_only_by_name: bool,
-        target_user: UserRef | DEFAULT,
+        target_user: BasicUserData | DEFAULT,
     ) -> tuple[
         CommunityEntity,
         MemberEntity,

@@ -8,13 +8,13 @@ from jumpedia.domain.value_objects.community import CommunityNameStr
 lazy from jumpedia.repositories.community import CommunityRepository
 lazy from jumpedia.repositories.server import ServerRepository
 lazy from jumpedia.services.community import CommunityAccessService
-lazy from jumpedia.services.contexts import ServerInteractionContext
+lazy from jumpedia.services.contexts import DiscordInteractionContext
 lazy from jumpedia.services.internal.permission import PermissionService
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class ServerService:
-    _ctx: ServerInteractionContext
+    _ctx: DiscordInteractionContext
 
     _community_repository: CommunityRepository
     _server_repository: ServerRepository
@@ -27,14 +27,14 @@ class ServerService:
             required_server_rank=ServerRank.ADMINISTRATOR
         )
 
-        community = self._community_repository.get_by_server_id(self._ctx.server_id)
+        community = self._community_repository.get_by_server_id(self._ctx._server_id)
 
         if community is not None:
             raise ServerAlreadyLinked(community)
 
         community = self._community_access_service.get_by_name_or_raise(community_name)
 
-        self._server_repository.link(community, self._ctx.server_id)
+        self._server_repository.link(community, self._ctx._server_id)
 
         return community
 
@@ -43,8 +43,8 @@ class ServerService:
             required_server_rank=ServerRank.ADMINISTRATOR
         )
 
-        community = self._community_access_service.get_current_or_raise()
+        community = self._ctx.community()
 
-        self._server_repository.unlink(self._ctx.server_id)
+        self._server_repository.unlink(self._ctx._server_id)
 
         return community

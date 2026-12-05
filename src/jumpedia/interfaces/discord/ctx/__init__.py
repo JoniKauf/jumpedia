@@ -7,11 +7,16 @@ import discord
 from sqlalchemy.orm import Session
 
 import jumpedia.db.session
+from jumpedia.domain.entities.community import CommunityEntity
+from jumpedia.domain.entities.list import ListEntity
+from jumpedia.domain.entities.member import MemberEntity
 from jumpedia.domain.enums.rank import ServerRank
 from jumpedia.domain.errors.business import (
     AnyBusinessErrorT,
     BusinessError,
     FileLineError,
+    NoDefaultSelectedList,
+    NotInCommunity,
     NotInServer,
 )
 from jumpedia.domain.errors.internal import InternalError
@@ -36,6 +41,7 @@ from jumpedia.repositories.api_key import ApiKeyRepository
 from jumpedia.repositories.attribute import AttributeRepository
 from jumpedia.repositories.collection_entry import CollectionEntryRepository
 from jumpedia.repositories.community import CommunityRepository
+from jumpedia.repositories.dtos.member import MemberInsert
 from jumpedia.repositories.dtos.user import UserInsert
 from jumpedia.repositories.field_slot import FieldSlotRepository
 from jumpedia.repositories.list import ListRepository
@@ -58,7 +64,8 @@ from jumpedia.services.community import (
     CommunityQueryService,
     CommunityService,
 )
-from jumpedia.services.contexts import ServerInteractionContext
+from jumpedia.services.contexts import DiscordInteractionContext
+from jumpedia.services.dtos.user import UserData
 from jumpedia.services.internal.collection import CollectionBuildService
 from jumpedia.services.internal.edit_mode import EditModeService
 from jumpedia.services.internal.field_mapping import (
@@ -116,6 +123,18 @@ def _get_server_rank(member: discord.Member) -> ServerRank:
 
     return ServerRank.USER
 
+def _get_priority_list(ctx: DiscordInteractionContext, list_repository: ListRepository) -> ListEntity | None:
+    member = ctx.member()
+
+    if member.selected_list_id is not None:
+        return list_repository.get_by_id_or_raise(member.selected_list_id)
+
+    community = ctx.community()
+
+    if community.default_selected_list_id is not None:
+        return list_repository.get_by_id_or_raise(community.default_selected_list_id)
+    
+    raise NoDefaultSelectedList(community)
 
 def _create_discord_interfaces_services_object(
     session: Session, member: discord.Member
@@ -132,15 +151,18 @@ def _create_discord_interfaces_services_object(
     task_repository = TaskRepository(session)
     user_repository = UserRepository(session)
     server_repository = ServerRepository(session)
-
+    
     user_existence_service = UserExistenceService(user_repository)
 
-    ctx = ServerInteractionContext(
+    ctx = DiscordInteractionContext(
         user_existence_service.get_or_create(
-            UserInsert(UserID(ID(member.id)), UserNameStr(member.name))
+            UserData(UserID(ID(member.id)), UserNameStr(member.name))
         ),
         ServerID(ID(member.guild.id)),
         _get_server_rank(member),
+        lambda ctx: community_repository.get_by_server_id(ctx._server_id),
+        lambda ctx: member_repository.get_by_user_and_community_id(ctx._user, ctx.community().community_id),
+        lambda ctx: _get_priority_list(ctx, list_repository)
     )
     user_access_service = UserAccessService(ctx, user_existence_service)
 

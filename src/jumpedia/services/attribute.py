@@ -50,7 +50,7 @@ lazy from jumpedia.repositories.field_slot import FieldSlotRepository
 from jumpedia.repositories.task import TaskRepository
 
 lazy from jumpedia.services.community import CommunityAccessService
-lazy from jumpedia.services.contexts import ServerInteractionContext
+lazy from jumpedia.services.contexts import DiscordInteractionContext
 from jumpedia.services.dtos.attribute import (
     AttributeInfo,
     AttributeSummary,
@@ -155,7 +155,7 @@ class AttributeService:
         )
 
         self._permission_service.ensure_community_rank(
-            member, CommunityRank.ADMINISTRATOR
+            CommunityRank.ADMINISTRATOR
         )
 
         # Exactly equal (real matches, not just norm)
@@ -343,10 +343,10 @@ class AttributeService:
     def edit_position_order(
         self, attribute_names: tuple[AttributeSynStr, ...], list_name: ListNameStr
     ) -> ListEntity:
-        _, member, lst = self._list_access_service.get_convenient(DEFAULT, list_name)
+        _, lst = self._list_access_service.get_convenient(DEFAULT, list_name)
 
         self._permission_service.ensure_community_rank(
-            member, CommunityRank.ADMINISTRATOR
+            CommunityRank.ADMINISTRATOR
         )
 
         name_to_attr = {
@@ -386,12 +386,12 @@ class AttributeService:
         new_collection: AbstractCollectionT,
         edit_mode: CollectionEditMode,
     ) -> AttributeEntity:
-        community, member, lst, attr = self._attribute_access_service.get_convenient(
+        community, lst, attr = self._attribute_access_service.get_convenient(
             DEFAULT, list_name, name, True
         )
 
         self._permission_service.ensure_community_rank(
-            member, CommunityRank.ADMINISTRATOR
+            CommunityRank.ADMINISTRATOR
         )
 
         if attr.kind is not AttributeKind.NONE:
@@ -543,12 +543,12 @@ class AttributePrepareService:
     def delete(
         self, name: AttributeSynStr, list_name: ListNameStr
     ) -> tuple[PreparedDeleteAttribute, ListEntity, AttributeEntity]:
-        _, member, lst, attr = self._attribute_access_service.get_convenient(
+        _, lst, attr = self._attribute_access_service.get_convenient(
             DEFAULT, list_name, name, True
         )
 
         self._permission_service.ensure_community_rank(
-            member, CommunityRank.ADMINISTRATOR
+            CommunityRank.ADMINISTRATOR
         )
 
         if attr.kind is not AttributeKind.NONE:
@@ -573,7 +573,7 @@ class AttributeQueryService:
     def get_info(
         self, syn: AttributeSynStr, list_name: ListNameStr | DEFAULT
     ) -> AttributeInfo:
-        _, _, lst, attr = self._attribute_access_service.get_convenient(
+        _, lst, attr = self._attribute_access_service.get_convenient(
             DEFAULT, list_name, syn, False
         )
 
@@ -659,7 +659,7 @@ class AttributeAccessService:
         list_name: ListNameStr | DEFAULT,
         attribute_syn: AttributeSynStr,
         attribute_only_by_name: bool,
-    ) -> tuple[CommunityEntity, MemberEntity, ListEntity, AttributeEntity]:
+    ) -> tuple[CommunityEntity, ListEntity, AttributeEntity]:
         community, member, lst = self._list_access_service.get_convenient(
             community_name, list_name
         )
@@ -669,4 +669,4 @@ class AttributeAccessService:
             else self.get_by_list_and_syn_or_raise(lst, attribute_syn)
         )
 
-        return (community, member, lst, attr)
+        return (community, lst, attr)

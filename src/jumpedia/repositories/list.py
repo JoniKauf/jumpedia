@@ -40,6 +40,14 @@ class ListRepository(BaseRepository):
         obj = self._session.get(ListModel, list_id)
         return None if obj is None else list_model_to_entity(obj)
 
+    def get_by_id_or_raise(self, list_id: ListID) -> ListEntity:
+        obj = self.get_by_id(list_id)
+
+        if obj is None:
+            raise NotFoundById(ListEntity, list_id)
+
+        return obj
+
     def get_by_community_and_name(
         self, community_id: CommunityID, name: ListNameStr
     ) -> ListEntity | None:

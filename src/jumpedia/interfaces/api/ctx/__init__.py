@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from jumpedia.domain.errors.business import InvalidApiKey
 from jumpedia.domain.typing.member import MemberID
-from jumpedia.domain.value_objects.api_key import HashedApiKey, NakedApiKey
+from jumpedia.domain.value_objects.api_key import NakedApiKey
 from jumpedia.interfaces.api.ctx.services import ApiInterfacesServices
 
 
@@ -39,7 +39,7 @@ from jumpedia.services.community import (
     CommunityQueryService,
     CommunityService,
 )
-from jumpedia.services.contexts import MemberInteractionContext, ServerInteractionContext
+from jumpedia.services.contexts import ApiInteractionContext, DiscordInteractionContext
 from jumpedia.services.internal.collection import CollectionBuildService
 from jumpedia.services.internal.edit_mode import EditModeService
 from jumpedia.services.internal.field_mapping import (
@@ -101,13 +101,12 @@ def _create_api_interfaces_services_object(session: Session, naked_api_key: Nake
 
     user_existence_service = UserExistenceService(user_repository)
 
-    ctx = MemberInteractionContext(
-        _get_server_rank(member),
-        ServerID(ID(member.guild.id)),
+    ctx = ApiInteractionContext(
+        api_key.member_id,
+        lambda ctx: user_repository.get_by_user_id_or_raise(ctx.member().user_id),
+        lambda ctx: community_repository.get_by_community_id_or_raise(ctx.member().community_id),
+        lambda ctx: member_repository.get_by_member_id_or_raise(ctx.member_id())
     )
-    user_access_service = UserAccessService(ctx, user_existence_service)
-
-    community_access_service = CommunityAccessService(ctx, community_repository)
 
     member_existence_service = MemberExistenceService(
         member_repository, user_existence_service

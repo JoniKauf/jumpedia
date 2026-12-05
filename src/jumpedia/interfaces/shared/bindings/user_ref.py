@@ -6,11 +6,11 @@ from jumpedia.domain.sentinels.default import DEFAULT
 from jumpedia.domain.typing.common import ID
 from jumpedia.domain.typing.user import UserID
 from jumpedia.domain.value_objects.user import UserNameStr
-from jumpedia.services.dtos.user import UserRef
+from jumpedia.services.dtos.user import BasicUserData
 
 
 @t.overload
-def user_ref(user: discord.User) -> UserRef:
+def user_ref(user: discord.User) -> BasicUserData:
     pass
 
 
@@ -19,9 +19,9 @@ def user_ref(user: None) -> DEFAULT:
     pass
 
 
-def user_ref(user: discord.User | None) -> UserRef | DEFAULT:
+def user_ref(user: discord.User | None) -> BasicUserData | DEFAULT:
     return (
         DEFAULT
         if user is None
-        else UserRef(UserID(ID(user.id)), UserNameStr(user.name))
+        else BasicUserData(UserID(ID(user.id)), UserNameStr(user.name))
     )

@@ -11,7 +11,7 @@ lazy from jumpedia.domain.entities.task import TaskEntity
 from jumpedia.domain.enums.attribute import AttributeSlotType
 from jumpedia.domain.enums.concept import Concept
 
-lazy from jumpedia.domain.enums.rank import AnyRankT
+lazy from jumpedia.domain.enums.rank import AnyRankT, CommunityRank, MetaRank, ServerRank
 lazy from jumpedia.domain.typing.collection_entry import (
     AbstractCollectionT,
     FrozenCollectionT,
@@ -71,6 +71,7 @@ type AnyBusinessErrorT = (
     | FileLineCountsDiffer
     | MemberAlreadyHasApiKey
     | MemberDoesNotHaveApiKey
+    | InvalidApiKey
 )
 
 
@@ -116,12 +117,11 @@ class ServerAlreadyLinked(BusinessError):
 class NoDefaultSelectedList(BusinessError):
     community: CommunityEntity
 
-
 # --- Permission --- #
 @dataclass()
-class NotAllowed(BusinessError):
-    rank: AnyRankT
-    required: AnyRankT
+class NotAllowed[T: (MetaRank, CommunityRank, ServerRank)](BusinessError):
+    rank: T
+    required: T
 
 
 # --- Not Found --- #

@@ -25,13 +25,13 @@ lazy from jumpedia.repositories.list import ListRepository
 lazy from jumpedia.repositories.member import MemberRepository
 lazy from jumpedia.repositories.server import ServerRepository
 lazy from jumpedia.repositories.task import TaskRepository
-lazy from jumpedia.services.contexts import AnyInteractionContextT, MemberInteractionContext, ServerInteractionContext
+lazy from jumpedia.services.contexts import AnyInteractionContextT, ApiInteractionContext, DiscordInteractionContext
 from jumpedia.services.dtos.community import (
     CommunityInfo,
     CommunitySummary,
     PreparedDeleteCommunity,
 )
-from jumpedia.services.dtos.user import UserRef
+from jumpedia.services.dtos.user import BasicUserData, UserData
 
 lazy from jumpedia.services.internal.permission import PermissionService
 lazy from jumpedia.services.list import ListAccessService, ListService
@@ -56,7 +56,7 @@ class CommunityService:
     def create(
         self,
         name: CommunityNameStr,
-        owner: UserRef,
+        owner: BasicUserData,
         limits: CommunityLimits,
     ) -> CommunityEntity:
         self._permission_service.ensure_meta_rank(MetaRank.ADMINISTRATOR, None)
@@ -68,28 +68,29 @@ class CommunityService:
 
         del existing
 
-        if isinstance(self._ctx, MemberInteractionContext):
-            community = self._community_repository.create(CommunityInsert(name, limits))
+        match self._ctx:
+            case ApiInteractionContext():
+                community = self._community_repository.create(CommunityInsert(name, limits))
         
-        elif isinstance(self._ctx, ServerInteractionContext):
-            existing = self._community_repository.get_by_server_id(self._ctx.server_id)
+            case DiscordInteractionContext() as ctx:
+                existing = self._ctx.community(optional=True)
 
-            if existing is not None:
-                raise ServerAlreadyConnectedToACommunity(self._ctx.server_id, existing)
+                if existing is not None:
+                    raise ServerAlreadyConnectedToACommunity(ctx._server_id, existing)
 
-            del existing
+                del existing
 
-            community = self._community_repository.create(CommunityInsert(name, limits)) 
+                community = self._community_repository.create(CommunityInsert(name, limits)) 
 
-            self._server_repository.link(community, self._ctx.server_id)
+                self._server_repository.link(community, self._ctx._server_id)
 
-        else:
-            t.assert_never(self._ctx)
+            case _:
+                t.assert_never(self._ctx)
 
         self._member_existence_service.get_or_create(
             MemberInsert(
                 self._user_existence_service.get_or_create(
-                    UserInsert(owner.id, owner.name)
+                    UserData(owner.id, owner.name)
                 ),
                 community.community_id,
                 CommunityRank.OWNER,
@@ -140,7 +141,7 @@ class CommunityService:
             )
 
         self._permission_service.ensure_community_rank(
-            member, CommunityRank.ADMINISTRATOR
+            CommunityRank.ADMINISTRATOR
         )
 
         self._community_repository.update_default_selected_list_id(
@@ -152,13 +153,14 @@ class CommunityService:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class CommunityPrepareService:
-    _member_access_service: MemberAccessService
+    _ctx: AnyInteractionContextT
+
     _permission_service: PermissionService
 
     def delete(self) -> tuple[PreparedDeleteCommunity, CommunityEntity]:
-        community, member = self._member_access_service.get_convenient(DEFAULT)
+        self._permission_service.ensure_community_rank(CommunityRank.OWNER)
 
-        self._permission_service.ensure_community_rank(member, CommunityRank.OWNER)
+        community = self._ctx.community()
 
         return PreparedDeleteCommunity(community.community_id), community
 
@@ -234,32 +236,9 @@ class CommunityAccessService:
 
         return community
 
-    def get_current_or_raise(self) -> CommunityEntity:
-        community: CommunityEntity | None
-
-        match self._ctx:
-            case ServerInteractionContext() as ctx:
-                community = self._community_repository.get_by_server_id(ctx.server_id)
-
-            case MemberInteractionContext() as ctx:
-                # TODO:
-                # Improve calling, since this is always called by get_convenient, which
-                # intern is used by get_convenient of member. Therefore we fetch the
-                # member multiple times. Could be logically improved. This alone also
-                # adds the member_repository dependency.
-                member = self._member_repository.get_by_member_id_or_raise(ctx.member_id)
-                community = self._community_repository.get_by_community_id(member.community_id)
-
-                assert community is not None
-
-        if community is None:
-            raise NotInCommunity()
-
-        return community
-
     def get_convenient(self, name: CommunityNameStr | DEFAULT) -> CommunityEntity:
         return (
-            self.get_current_or_raise()
+            self._ctx.community()
             if name is DEFAULT
             else self.get_by_name_or_raise(name)
         )

@@ -25,6 +25,7 @@ from jumpedia.repositories.dtos.list import ListInsert
 lazy from jumpedia.repositories.list import ListRepository
 lazy from jumpedia.repositories.task import TaskRepository
 lazy from jumpedia.services.community import CommunityAccessService
+from jumpedia.services.contexts import AnyInteractionContextT
 lazy from jumpedia.services.dtos.list import ListInfo, ListSummary, PreparedDeleteList
 lazy from jumpedia.services.internal.permission import PermissionService
 lazy from jumpedia.services.member import MemberAccessService
@@ -32,18 +33,19 @@ lazy from jumpedia.services.member import MemberAccessService
 
 @dataclass(frozen=True, slots=True, eq=False)
 class ListService:
+    _ctx: AnyInteractionContextT
+
     _attribute_repository: AttributeRepository
     _list_repository: ListRepository
 
     _list_access_service: ListAccessService
-    _member_access_service: MemberAccessService
     _permission_service: PermissionService
 
     def create(self, name: ListNameStr) -> ListEntity:
-        community, member = self._member_access_service.get_convenient(DEFAULT)
+        community = self._ctx.community()
 
         self._permission_service.ensure_community_rank(
-            member, CommunityRank.ADMINISTRATOR
+            CommunityRank.ADMINISTRATOR
         )
 
         list_count = self._list_repository.count_by_community(community.community_id)
@@ -81,10 +83,10 @@ class ListService:
     def edit_name(
         self, current_name: ListNameStr, new_name: ListNameStr
     ) -> ListNameStr:
-        _, member, lst = self._list_access_service.get_convenient(DEFAULT, current_name)
+        _, _, lst = self._list_access_service.get_convenient(DEFAULT, current_name)
 
         self._permission_service.ensure_community_rank(
-            member, CommunityRank.ADMINISTRATOR
+            CommunityRank.ADMINISTRATOR
         )
 
         name_taken_lst = self._list_repository.get_by_community_and_name(
@@ -107,10 +109,10 @@ class ListPrepareService:
     def delete(
         self, name: ListNameStr
     ) -> tuple[PreparedDeleteList, CommunityEntity, ListEntity]:
-        community, member, lst = self._list_access_service.get_convenient(DEFAULT, name)
+        community, _, lst = self._list_access_service.get_convenient(DEFAULT, name)
 
         self._permission_service.ensure_community_rank(
-            member, CommunityRank.ADMINISTRATOR
+            CommunityRank.ADMINISTRATOR
         )
 
         return PreparedDeleteList(lst.list_id), community, lst
@@ -171,9 +173,11 @@ class ListQueryService:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class ListAccessService:
+    _ctx: AnyInteractionContextT
+
     _list_repository: ListRepository
 
-    _member_access_service: MemberAccessService
+    _community_access_service: CommunityAccessService
 
     def get_by_community_and_name_or_raise(
         self, community: CommunityEntity, name: ListNameStr
@@ -187,42 +191,21 @@ class ListAccessService:
 
         return lst
 
-    def get_by_priority(
-        self, community: CommunityEntity, member: MemberEntity
-    ) -> ListEntity:
-        """Get the selected list in priority order:
-
-        1. The user's selected list if specified
-        2. otherwise the community's default selected list if specified
-        3. otherwise raise
-        """
-
-        selected_list_id = member.selected_list_id or community.default_selected_list_id
-
-        if selected_list_id is None:
-            raise NoDefaultSelectedList(community)
-
-        lst = self._list_repository.get_by_id(selected_list_id)
-
-        assert lst is not None
-
-        return lst
-
     def get_convenient(
         self,
         community_name: CommunityNameStr | DEFAULT,
         list_name: ListNameStr | DEFAULT,
-    ) -> tuple[CommunityEntity, MemberEntity, ListEntity]:
-        community, member = self._member_access_service.get_convenient(community_name)
+    ) -> tuple[CommunityEntity, ListEntity]:
+        community = self._community_access_service.get_convenient(community_name)
 
         lst: ListEntity
 
         if list_name is DEFAULT:
-            lst = self.get_by_priority(community, member)
+            lst = self._ctx.priority_list()  # TODO
         else:
             lst = self.get_by_community_and_name_or_raise(community, list_name)
 
-        return (community, member, lst)
+        return (community, lst)
 
     def get_convenient_many(
         self, list_names: t.Collection[ListNameStr | DEFAULT]
@@ -231,12 +214,10 @@ class ListAccessService:
         line naming it can fail with `get_named_or_raise`.
         """
 
-        community, member = self._member_access_service.get_convenient(DEFAULT)
-
         res: dict[ListNameStr | DEFAULT, ListEntity] = {}
 
         if DEFAULT in list_names:
-            res[DEFAULT] = self.get_by_priority(community, member)
+            res[DEFAULT] = self.get_by_priority(self._ctx.community(), self._ctx.member())
 
         res.update(
             self._list_repository.get_by_community_and_names(

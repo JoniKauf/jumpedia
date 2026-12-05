@@ -13,7 +13,7 @@ lazy from jumpedia.repositories.api_key import ApiKeyRepository
 from jumpedia.repositories.dtos.api_key import ApiKeyInsert
 
 lazy from jumpedia.services.community import CommunityAccessService
-from jumpedia.services.dtos.user import UserRef
+from jumpedia.services.dtos.user import BasicUserData
 
 lazy from jumpedia.services.internal.permission import PermissionService
 lazy from jumpedia.services.member import MemberAccessService
@@ -28,7 +28,7 @@ class ApiService:
     _permission_service: PermissionService
 
     def create_key(
-        self, community_name: CommunityNameStr, user: UserRef
+        self, community_name: CommunityNameStr, user: BasicUserData
     ) -> tuple[MemberEntity, NakedApiKey]:
         member = self._get_member_if_permitted(community_name, user)
 
@@ -43,7 +43,7 @@ class ApiService:
         return (member, api_key)
 
     def delete_key(
-        self, community_name: CommunityNameStr, user: UserRef
+        self, community_name: CommunityNameStr, user: BasicUserData
     ) -> MemberEntity:
         member = self._get_member_if_permitted(community_name, user)
 
@@ -55,7 +55,7 @@ class ApiService:
         return member
 
     def _get_member_if_permitted(
-        self, community_name: CommunityNameStr, user: UserRef
+        self, community_name: CommunityNameStr, user: BasicUserData
     ) -> MemberEntity:
         self._permission_service.ensure_meta_rank(MetaRank.ADMINISTRATOR, None)
 

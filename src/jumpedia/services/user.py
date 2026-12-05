@@ -6,8 +6,8 @@ from jumpedia.domain.sentinels.default import DEFAULT
 from jumpedia.repositories.dtos.user import UserInsert
 
 lazy from jumpedia.repositories.user import UserRepository
-lazy from jumpedia.services.contexts import ServerInteractionContext
-from jumpedia.services.dtos.user import MetaRankEdited, UserRef
+lazy from jumpedia.services.contexts import DiscordInteractionContext
+from jumpedia.services.dtos.user import MetaRankEdited, BasicUserData, UserData
 
 lazy from jumpedia.services.internal.permission import PermissionService
 
@@ -19,9 +19,9 @@ class UserService:
     _permission_service: PermissionService
     _user_existence_server: UserExistenceService
 
-    def edit_meta_rank(self, user: UserRef, meta_rank: MetaRank) -> MetaRankEdited:
+    def edit_meta_rank(self, user: BasicUserData, meta_rank: MetaRank) -> MetaRankEdited:
         target_user = self._user_existence_server.get_or_create(
-            UserInsert(user.id, user.name)
+            UserData(user.id, user.name)
         )
 
         self._permission_service.ensure_user_can_set_meta_rank_for_target_user(
@@ -37,16 +37,16 @@ class UserService:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class UserAccessService:
-    _ctx: ServerInteractionContext
+    _ctx: DiscordInteractionContext
 
     _user_existence_service: UserExistenceService
 
-    def get_or_create_with_user_ref(self, user: UserRef | DEFAULT) -> UserEntity:
+    def get_or_create_with_user_ref(self, user: BasicUserData | DEFAULT) -> UserEntity:
         return (
-            self._ctx.user
+            self._ctx.user()
             if user is DEFAULT
             else self._user_existence_service.get_or_create(
-                UserInsert(user.id, user.name)
+                UserData(user.id, user.name)
             )
         )
 
@@ -57,15 +57,15 @@ class UserExistenceService:
 
     def get_or_create(
         self,
-        user: UserInsert,
+        user: UserData,
         *,
         overwrite_name: bool = True,
         overwrite_rank: bool = False,
     ) -> UserEntity:
-        existing = self._user_repository.get_by_id(user.id)
+        existing = self._user_repository.get_by_user_id(user.id)
 
         if existing is None:
-            return self._user_repository.create(user)
+            return self._user_repository.create(UserInsert(user.id, user.name, user.meta_rank))
 
         if not overwrite_name and not overwrite_rank:
             return existing

@@ -60,7 +60,7 @@ from jumpedia.repositories.member_task import MemberTaskRepository
 from jumpedia.repositories.task import TaskRepository
 from jumpedia.services.dtos.member_task import MemberTaskInfo
 from jumpedia.services.dtos.task import TaskInfo
-from jumpedia.services.dtos.user import UserRef
+from jumpedia.services.dtos.user import BasicUserData
 from jumpedia.services.internal.edit_mode import (
     AbstractFieldMappingEntityToStringT,
     EditModeService,
@@ -909,7 +909,7 @@ class FieldMappingService:
         self,
         syn: FieldSlotStr,
         list_name: ListNameStr | DEFAULT,
-        target_user: UserRef | DEFAULT,
+        target_user: BasicUserData | DEFAULT,
     ) -> MemberTaskInfo:
         pass
 
@@ -917,7 +917,7 @@ class FieldMappingService:
         self,
         syn: FieldSlotStr,
         list_name: ListNameStr | DEFAULT,
-        target_user: UserRef | DEFAULT | None = None,
+        target_user: BasicUserData | DEFAULT | None = None,
     ) -> TaskInfo | MemberTaskInfo:
         community, _, lst, task = self._task_access_service.get_convenient(
             DEFAULT, list_name, syn, False
@@ -1040,7 +1040,7 @@ class FieldMappingService:
         sort: t.Sequence[tuple[AttributeSynStr, bool]],
         yield_: t.Sequence[AttributeSynStr],
         list_name: ListNameStr | DEFAULT,
-        target_user: UserRef | DEFAULT,
+        target_user: BasicUserData | DEFAULT,
         missing: t.Literal[False],
     ) -> frozendict[
         AttributeEntity[AnyAttributeTypeT],
@@ -1055,7 +1055,7 @@ class FieldMappingService:
         sort: t.Sequence[tuple[AttributeSynStr, bool]],
         yield_: t.Sequence[AttributeSynStr],
         list_name: ListNameStr | DEFAULT,
-        target_user: UserRef | DEFAULT,
+        target_user: BasicUserData | DEFAULT,
         missing: t.Literal[True],
     ) -> frozendict[
         AttributeEntity[TaskAttributeTypeT],
@@ -1071,7 +1071,7 @@ class FieldMappingService:
         sort: t.Sequence[tuple[AttributeSynStr, bool]],
         yield_: t.Sequence[AttributeSynStr],
         list_name: ListNameStr | DEFAULT,
-        target_user: UserRef | DEFAULT | None = None,
+        target_user: BasicUserData | DEFAULT | None = None,
         missing: bool = False,
     ) -> (
         frozendict[

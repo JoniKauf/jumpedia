@@ -17,14 +17,14 @@ from jumpedia.repositories.list import ListRepository
 
 lazy from jumpedia.repositories.member import MemberRepository
 lazy from jumpedia.services.community import CommunityAccessService
-lazy from jumpedia.services.contexts import AnyInteractionContextT, MemberInteractionContext, ServerInteractionContext
+lazy from jumpedia.services.contexts import AnyInteractionContextT, ApiInteractionContext, DiscordInteractionContext
 from jumpedia.services.dtos.member import (
     CommunityRankEdited,
     MemberInfo,
     SelectedListEdited,
     UserAndMemberInfo,
 )
-from jumpedia.services.dtos.user import UserRef
+from jumpedia.services.dtos.user import BasicUserData, UserData
 
 lazy from jumpedia.services.internal.permission import PermissionService
 from jumpedia.services.list import ListAccessService
@@ -44,7 +44,7 @@ class MemberService:
 
     def edit_community_rank(
         self,
-        user: UserRef,
+        user: BasicUserData,
         community_rank: CommunityRank,
     ) -> CommunityRankEdited:
         community, actor_member = self._member_access_service.get_convenient(DEFAULT)
@@ -52,7 +52,7 @@ class MemberService:
         target_member = self._member_existence_service.get_or_create(
             MemberInsert(
                 self._user_existence_service.get_or_create(
-                    UserInsert(user.id, user.name)
+                    UserData(user.id, user.name)
                 ),
                 community.community_id,
             )
@@ -73,7 +73,7 @@ class MemberService:
         return CommunityRankEdited(target_member, updated_member)
 
     def edit_selected_list(
-        self, list_name: ListNameStr | None, user: UserRef | DEFAULT
+        self, list_name: ListNameStr | None, user: BasicUserData | DEFAULT
     ) -> SelectedListEdited:
         actor_member: MemberEntity
         lst: ListEntity | None
@@ -112,34 +112,13 @@ class MemberQueryService:
     _member_existence_service: MemberExistenceService
     _user_access_service: UserAccessService
 
-    def get_user_and_member_info(self, user: UserRef | DEFAULT) -> UserAndMemberInfo:
+    def get_user_and_member_info(self, user: BasicUserData | DEFAULT) -> UserAndMemberInfo:
         user_entity = self._user_access_service.get_or_create_with_user_ref(user)
 
         del user
 
-        community: CommunityEntity | None = None
-        server_rank: ServerRank | UNKNOWN = UNKNOWN
-        member_entity: MemberEntity | None = None
-
-        match self._ctx:
-            case ServerInteractionContext() as ctx:
-                community = self._community_repository.get_by_server_id(ctx.server_id)
-
-                if community is not None:
-                    member_entity = self._member_existence_service.get_or_create(
-                        MemberInsert(user_entity, community.community_id)
-                    )
-
-                server_rank = ctx.server_rank
-
-            case MemberInteractionContext() as ctx:
-                member_entity = self._member_repository.get_by_member_id_or_raise(ctx.member_id)
-                community = self._community_repository.get_by_community_id(member_entity.community_id)
-
-                assert community is not None
-
-            case _:
-                t.assert_never(self._ctx)
+        server_rank: ServerRank | UNKNOWN = UNKNOWN if not isinstance(self._ctx, DiscordInteractionContext) else self._ctx.server_rank()
+        member_entity: MemberEntity | None = self._ctx.member(optional=True)
 
         member_info: MemberInfo | None = None
 
@@ -171,7 +150,7 @@ class MemberAccessService:
     _user_existence_service: UserExistenceService
 
     def get_target_member_if_actor_member_is_permitted_to_act_for_others(
-        self, actor_member: MemberEntity, target_user: UserRef | DEFAULT
+        self, actor_member: MemberEntity, target_user: BasicUserData | DEFAULT
     ) -> MemberEntity:
         # Target user is actor
         if target_user is DEFAULT or target_user.id == actor_member.user.user_id:
@@ -179,10 +158,10 @@ class MemberAccessService:
 
         # Always create users eagerly
         user = self._user_existence_service.get_or_create(
-            UserInsert(target_user.id, target_user.name)
+            UserData(target_user.id, target_user.name)
         )
 
-        self._permission_service.ensure_member_can_act_for_other_members(
+        self._permission_service.ensure_actor_can_act_for_other_members(
             actor_member=actor_member
         )
 
@@ -197,27 +176,19 @@ class MemberAccessService:
         self, community: CommunityEntity
     ) -> MemberEntity:
         match self._ctx:
-            case ServerInteractionContext() as ctx:
+            case DiscordInteractionContext() as ctx:
                 return self._member_existence_service.get_or_create(
-                    MemberInsert(ctx.user, community.community_id)
+                    MemberInsert(ctx._user, community.community_id)
                 )
 
-            case MemberInteractionContext() as ctx:
-                return self._member_repository.get_by_member_id_or_raise(ctx.member_id)
+            case ApiInteractionContext() as ctx:
+                return self._member_repository.get_by_member_id_or_raise(ctx._member_id)
 
             case _:
                 t.assert_never(self._ctx)
 
-    def get_convenient(
-        self, community_name: CommunityNameStr | DEFAULT
-    ) -> tuple[CommunityEntity, MemberEntity]:
-        community = self._community_access_service.get_convenient(community_name)
-        member = self.get_or_create_current_with_defaults(community)
-
-        return (community, member)
-
     def get_or_create_with_user_ref(
-        self, user: UserRef | DEFAULT, community_id: CommunityID
+        self, user: BasicUserData | DEFAULT, community_id: CommunityID
     ) -> MemberEntity:
         return self._member_existence_service.get_or_create(
             MemberInsert(
