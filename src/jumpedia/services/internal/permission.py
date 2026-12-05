@@ -31,18 +31,15 @@ class PermissionService:
         if meta_rank < required:
             raise NotAllowed(meta_rank, required)
 
-    def ensure_community_rank(
-        self, required_community_rank: CommunityRank
-    ) -> None:
+    def ensure_community_rank(self, required_community_rank: CommunityRank) -> None:
         if (
             self._ctx.user().meta_rank < MetaRank.ADMINISTRATOR
-            and (community_rank := self._ctx.member().community_rank) < required_community_rank
+            and (community_rank := self._ctx.member().community_rank)
+            < required_community_rank
         ):
             raise NotAllowed(community_rank, required_community_rank)
 
-    def ensure_actor_can_act_for_other_members(
-        self
-    ) -> None:
+    def ensure_actor_can_act_for_other_members(self) -> None:
         self.ensure_community_rank(CommunityRank.MODERATOR)
 
     def ensure_user_can_set_meta_rank_for_target_user(

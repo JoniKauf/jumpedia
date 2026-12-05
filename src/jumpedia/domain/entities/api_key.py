@@ -1,5 +1,3 @@
-
-
 from dataclasses import dataclass
 
 from jumpedia.domain.entities.base import BaseEntity

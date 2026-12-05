@@ -15,7 +15,7 @@ class ApiKeyRepository(BaseRepository):
         obj = self._session.get(ApiKeyModel, key_hash)
 
         return None if obj is None else ApiKeyEntity((obj.member_id,), obj.key_hash)
-    
+
     def create(self, api_key: ApiKeyInsert) -> None:
         self._session.add(
             ApiKeyModel(member_id=api_key.member_id, key_hash=api_key.key_hash)

@@ -5,8 +5,11 @@ from jumpedia.domain.entities.list import ListEntity
 from jumpedia.domain.entities.member import MemberEntity
 from jumpedia.domain.entities.user import UserEntity
 from jumpedia.domain.enums.rank import ServerRank
-from jumpedia.domain.errors.business import NoDefaultSelectedList, NotInCommunity
-from jumpedia.domain.errors.internal import ListMustBeSpecified
+from jumpedia.domain.errors.business import (
+    NoDefaultSelectedList,
+    NotInCommunity,
+    ListMustBeSpecified,
+)
 from jumpedia.domain.typing.community import CommunityID
 from jumpedia.domain.typing.member import MemberID
 from jumpedia.domain.typing.server import ServerID
@@ -18,16 +21,21 @@ _UNFETCHED = sentinel("_UNFETCHED")
 # All contexts should be as lazy as possible. They should also share as much of
 # the same api as possible. All fields should therefore be protected and fetchable
 # via a method of the same name (without _ prefix) as in any other context this
-# same variable could be expensive (e.g db lookup). 
+# same variable could be expensive (e.g db lookup).
+
 
 # Information for Discord commands
 @dataclass(frozen=True, slots=True)
 class DiscordInteractionContext:
     @dataclass(slots=True)
     class _Cache:
-        community: CommunityEntity | _UNFETCHED | None = field(init=False, default=_UNFETCHED)
+        community: CommunityEntity | _UNFETCHED | None = field(
+            init=False, default=_UNFETCHED
+        )
         member: MemberEntity | _UNFETCHED | None = field(init=False, default=_UNFETCHED)
-        priority_list: ListEntity | _UNFETCHED | None = field(init=False, default=_UNFETCHED)
+        priority_list: ListEntity | _UNFETCHED | None = field(
+            init=False, default=_UNFETCHED
+        )
 
     # For every Discord interaction we want to save the user. This has the side effect
     # that we always have the user object.
@@ -64,7 +72,7 @@ class DiscordInteractionContext:
 
         if not optional and self._cache.community is None:
             raise NotInCommunity()
-        
+
         return self._cache.community
 
     @t.overload
@@ -81,7 +89,7 @@ class DiscordInteractionContext:
 
         if not optional and self._cache.member is None:
             raise NotInCommunity()
-        
+
         return self._cache.member
 
     @t.overload
@@ -113,7 +121,6 @@ class DiscordInteractionContext:
         return self._cache.priority_list
 
 
-
 # Information for the API
 @dataclass(frozen=True, slots=True)
 class ApiInteractionContext:
@@ -123,14 +130,14 @@ class ApiInteractionContext:
         community: CommunityEntity | _UNFETCHED = field(init=False, default=_UNFETCHED)
         member: MemberEntity | _UNFETCHED = field(init=False, default=_UNFETCHED)
 
-    _member_id: MemberID  
+    _member_id: MemberID
 
     _get_user: t.Callable[[ApiInteractionContext], UserEntity]
     _get_community: t.Callable[[ApiInteractionContext], CommunityEntity]
     _get_member: t.Callable[[ApiInteractionContext], MemberEntity]
-    
+
     _cache: _Cache = field(init=False, default_factory=_Cache)
-        
+
     def user(self) -> UserEntity:
         if self._cache.user is _UNFETCHED:
             self._cache.user = self._get_user(self)
@@ -162,8 +169,7 @@ class ApiInteractionContext:
 
     def priority_list(self, *, optional: bool = False) -> t.Never:
         # For the api the list must always be specified explicitly for clarity's sake.
-        # If this function is called, something was programmed wrong.
         raise ListMustBeSpecified()
-        
-type AnyInteractionContextT = DiscordInteractionContext | ApiInteractionContext
 
+
+type AnyInteractionContextT = DiscordInteractionContext | ApiInteractionContext

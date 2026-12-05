@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from string.templatelib import Interpolation, Template, convert
 
 from jumpedia.domain.errors.internal import ProgrammingError
-from jumpedia.domain.sentinels.default import DEFAULT
+from jumpedia.domain.sentinels.default import CTX_DEFAULT
 from jumpedia.interfaces.shared.message.formatting import (
     F,
     FormatArgsEmpty,
@@ -49,7 +49,7 @@ def _parse_interpolation(interpolation: Interpolation[F], header: bool) -> str:
     del f, interpolation
 
     if isinstance(args, FormatArgsTypeName):
-        capitalize = header if args.capitalize is DEFAULT else args.capitalize
+        capitalize = header if args.capitalize is CTX_DEFAULT else args.capitalize
 
         if capitalize:
             s = string.capwords(s)

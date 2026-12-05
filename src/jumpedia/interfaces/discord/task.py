@@ -6,7 +6,7 @@ from discord import app_commands
 
 from jumpedia.domain.enums.concept import Concept
 from jumpedia.domain.enums.edit_mode import AliasEditMode, FieldMappingEditMode
-from jumpedia.domain.sentinels.default import DEFAULT
+from jumpedia.domain.sentinels.default import CTX_DEFAULT
 from jumpedia.domain.value_objects.field_slot import FieldSlotStr
 from jumpedia.domain.value_objects.list import ListNameStr
 from jumpedia.infrastructure.utils import expr
@@ -40,7 +40,7 @@ class TaskDiscordInterface(
     ) -> None:
         info = ctx.services.task_query.get_info(
             FieldSlotStr(task_name_or_alias),
-            DEFAULT if list_name is None else ListNameStr(list_name),
+            CTX_DEFAULT if list_name is None else ListNameStr(list_name),
         )
 
         await messages.object_info(
@@ -138,7 +138,7 @@ class TaskDiscordInterface(
             bindings.mapping.field_mapping(new_field_mapping_dsl),
             FieldMappingEditMode(edit_mode.value),
             FieldSlotStr(task_name),
-            DEFAULT if list_name is None else ListNameStr(list_name),
+            CTX_DEFAULT if list_name is None else ListNameStr(list_name),
         )
 
         await messages.success(
@@ -160,8 +160,8 @@ class TaskDiscordInterface(
     ) -> None:
         info = ctx.services.member_task_query.get_info(
             FieldSlotStr(task_name_or_alias),
-            user_ref.user_ref(user),
-            DEFAULT if list_name is None else ListNameStr(list_name),
+            user_ref.user_data(user),
+            CTX_DEFAULT if list_name is None else ListNameStr(list_name),
         )
 
         await messages.object_info(
@@ -185,9 +185,9 @@ class TaskDiscordInterface(
     ) -> None:
         member, task = ctx.services.member_task.give_to_user(
             FieldSlotStr(task_name_or_alias),
-            DEFAULT if list_name is None else ListNameStr(list_name),
+            CTX_DEFAULT if list_name is None else ListNameStr(list_name),
             bindings.mapping.field_mapping(user_field_mapping_dsl),
-            user_ref.user_ref(user),
+            user_ref.user_data(user),
         )
 
         await messages.success(
@@ -207,8 +207,8 @@ class TaskDiscordInterface(
     ) -> None:
         member, task = ctx.services.member_task.take_from_user(
             FieldSlotStr(task_name_or_alias),
-            DEFAULT if list_name is None else ListNameStr(list_name),
-            user_ref.user_ref(user),
+            CTX_DEFAULT if list_name is None else ListNameStr(list_name),
+            user_ref.user_data(user),
         )
 
         await messages.success(
@@ -231,9 +231,9 @@ class TaskDiscordInterface(
         member, task = ctx.services.member_task.edit_member_field_mapping(
             bindings.mapping.field_mapping(new_user_field_mapping),
             FieldMappingEditMode(edit_mode.value),
-            user_ref.user_ref(user),
+            user_ref.user_data(user),
             FieldSlotStr(task_name_or_alias),
-            DEFAULT if list_name is None else ListNameStr(list_name),
+            CTX_DEFAULT if list_name is None else ListNameStr(list_name),
         )
 
         await messages.success(
@@ -417,7 +417,7 @@ class TaskDiscordInterface(
         await _run_bulk(
             ctx,
             lambda: ctx.services.member_task_prepare.bulk_give_to_user(
-                user_ref.user_ref(user), lines
+                user_ref.user_data(user), lines
             ),
             lambda prepared: ctx.services.member_task.bulk_give_to_user(prepared[0]),
             lambda _: t"Are you sure you want to give {F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
@@ -444,7 +444,7 @@ class TaskDiscordInterface(
         await _run_bulk(
             ctx,
             lambda: ctx.services.member_task_prepare.bulk_take_from_user(
-                user_ref.user_ref(user), lines
+                user_ref.user_data(user), lines
             ),
             lambda prepared: ctx.services.member_task.bulk_take_from_user(prepared[0]),
             lambda _: t"Are you sure you want to take {F.string(str(len(lines)), embedded=False)} {F.format(Concept.TASK, plural=True)}?",
@@ -479,7 +479,7 @@ class TaskDiscordInterface(
         await _run_bulk(
             ctx,
             lambda: ctx.services.member_task_prepare.bulk_edit_member_field_mapping(
-                FieldMappingEditMode(edit_mode.value), user_ref.user_ref(user), lines
+                FieldMappingEditMode(edit_mode.value), user_ref.user_data(user), lines
             ),
             lambda prepared: ctx.services.member_task.bulk_edit_member_field_mapping(
                 prepared[0]
@@ -508,7 +508,7 @@ class TasksDiscordInterface(
             bindings.filter.filter(filter_dsl),
             bindings.sort.sorts(sort_dsl),
             bindings.sequence.yield_(yield_dsl_sequence),
-            DEFAULT if list_name is None else ListNameStr(list_name),
+            CTX_DEFAULT if list_name is None else ListNameStr(list_name),
         )
 
         await messages.object_browse(
@@ -539,8 +539,8 @@ class TasksDiscordInterface(
             bindings.filter.filter(filter_dsl),
             bindings.sort.sorts(sort_dsl),
             bindings.sequence.yield_(yield_dsl_sequence),
-            user_ref.user_ref(user),
-            DEFAULT if list_name is None else ListNameStr(list_name),
+            user_ref.user_data(user),
+            CTX_DEFAULT if list_name is None else ListNameStr(list_name),
         )
 
         await messages.object_browse(
@@ -569,8 +569,8 @@ class TasksDiscordInterface(
             bindings.filter.filter(filter_dsl),
             bindings.sort.sorts(sort_dsl),
             bindings.sequence.yield_(yield_dsl_sequence),
-            user_ref.user_ref(user),
-            DEFAULT if list_name is None else ListNameStr(list_name),
+            user_ref.user_data(user),
+            CTX_DEFAULT if list_name is None else ListNameStr(list_name),
         )
 
         await messages.object_browse(
@@ -588,11 +588,11 @@ class TasksDiscordInterface(
 async def _list_name_column(
     list_name_file: discord.Attachment | None,
     like: bindings.bulk.Column[t.Any],
-) -> bindings.bulk.Column[ListNameStr | DEFAULT]:
+) -> bindings.bulk.Column[ListNameStr | CTX_DEFAULT]:
     """Like the optional list_name option, the selected or default list without it."""
 
     return await bindings.bulk.optional_column(
-        *expr.expr_eval(t"{list_name_file}"), ListNameStr, DEFAULT, like
+        *expr.expr_eval(t"{list_name_file}"), ListNameStr, CTX_DEFAULT, like
     )
 
 

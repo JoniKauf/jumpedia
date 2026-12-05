@@ -6,7 +6,7 @@ from discord import app_commands
 
 from jumpedia.domain.enums.concept import Concept
 from jumpedia.domain.enums.rank import CommunityRank
-from jumpedia.domain.sentinels.default import DEFAULT
+from jumpedia.domain.sentinels.default import CTX_DEFAULT
 from jumpedia.domain.value_objects.community import CommunityLimits, CommunityNameStr
 from jumpedia.interfaces.discord import ctx
 from jumpedia.interfaces.discord.attribute import ListNameStr
@@ -33,7 +33,7 @@ class CommunityDiscordInterface(
         self, ctx: ctx.CommandContext, community_name: str | None = None
     ) -> None:
         info = ctx.services.community_query.get_info(
-            DEFAULT if community_name is None else CommunityNameStr(community_name)
+            CTX_DEFAULT if community_name is None else CommunityNameStr(community_name)
         )
 
         data: dict[str, tuple[str, ...]] = {
@@ -79,7 +79,7 @@ class CommunityDiscordInterface(
     ) -> None:
         community = ctx.services.community.create(
             CommunityNameStr(community_name),
-            user_ref.user_ref(community_owner),
+            user_ref.user_data(community_owner),
             CommunityLimits(
                 community_list_count_max=community_list_count_max,
                 list_attribute_count_max=list_attribute_count_max,

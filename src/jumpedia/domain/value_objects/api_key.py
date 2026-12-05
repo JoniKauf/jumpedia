@@ -11,7 +11,7 @@ _BYTE_COUNT: t.Final[int] = 32
 @dataclass(frozen=True, slots=True)
 class NakedApiKey:
     """An API key that should never be stored or shared directly.
-    
+
     It represents an API key that either just got created or input by the user. Only
     the user should store the actual key, while the database only stores its hash."""
 

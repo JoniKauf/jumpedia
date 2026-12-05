@@ -23,7 +23,7 @@ class ApiDiscordInterface(
         self, ctx: ctx.CommandContext, community_name: str, user: discord.User
     ) -> None:
         member, api_key = ctx.services.api.create_key(
-            CommunityNameStr(community_name), user_ref.user_ref(user)
+            CommunityNameStr(community_name), user_ref.user_data(user)
         )
 
         await messages.success(
@@ -39,7 +39,7 @@ class ApiDiscordInterface(
         self, ctx: ctx.CommandContext, community_name: str, user: discord.User
     ) -> None:
         member = ctx.services.api.delete_key(
-            CommunityNameStr(community_name), user_ref.user_ref(user)
+            CommunityNameStr(community_name), user_ref.user_data(user)
         )
 
         await messages.success(

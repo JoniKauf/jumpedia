@@ -9,7 +9,7 @@ lazy from jumpedia.repositories.community import CommunityRepository
 lazy from jumpedia.repositories.server import ServerRepository
 lazy from jumpedia.services.community import CommunityAccessService
 lazy from jumpedia.services.contexts import DiscordInteractionContext
-lazy from jumpedia.services.internal.permission import PermissionService
+lazy from jumpedia.services.internal.permission import PermissionService, ServerPermissionService
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -20,10 +20,10 @@ class ServerService:
     _server_repository: ServerRepository
 
     _community_access_service: CommunityAccessService
-    _permission_service: PermissionService
+    _server_permission_service: ServerPermissionService
 
     def link(self, community_name: CommunityNameStr) -> CommunityEntity:
-        self._permission_service.ensure_server_rank(
+        self._server_permission_service.ensure_server_rank(
             required_server_rank=ServerRank.ADMINISTRATOR
         )
 
@@ -39,7 +39,7 @@ class ServerService:
         return community
 
     def unlink(self) -> CommunityEntity:
-        self._permission_service.ensure_server_rank(
+        self._server_permission_service.ensure_server_rank(
             required_server_rank=ServerRank.ADMINISTRATOR
         )
 

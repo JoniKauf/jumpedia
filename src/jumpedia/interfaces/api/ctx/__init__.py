@@ -1,4 +1,3 @@
-
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
@@ -79,7 +78,9 @@ from jumpedia.services.task import (
 from jumpedia.services.user import UserAccessService, UserExistenceService, UserService
 
 
-def _create_api_interfaces_services_object(session: Session, naked_api_key: NakedApiKey) -> ApiInterfacesServices:
+def _create_api_interfaces_services_object(
+    session: Session, naked_api_key: NakedApiKey
+) -> ApiInterfacesServices:
     api_key_repository = ApiKeyRepository(session)
 
     api_key = api_key_repository.get_by_hash(naked_api_key.hash)
@@ -104,8 +105,10 @@ def _create_api_interfaces_services_object(session: Session, naked_api_key: Nake
     ctx = ApiInteractionContext(
         api_key.member_id,
         lambda ctx: user_repository.get_by_user_id_or_raise(ctx.member().user_id),
-        lambda ctx: community_repository.get_by_community_id_or_raise(ctx.member().community_id),
-        lambda ctx: member_repository.get_by_member_id_or_raise(ctx.member_id())
+        lambda ctx: community_repository.get_by_community_id_or_raise(
+            ctx.member().community_id
+        ),
+        lambda ctx: member_repository.get_by_member_id_or_raise(ctx.member_id()),
     )
 
     member_existence_service = MemberExistenceService(

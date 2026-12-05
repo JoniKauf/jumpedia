@@ -7,7 +7,7 @@ from jumpedia.domain.enums.attribute import AttributeSlotType, AttributeType
 from jumpedia.domain.enums.concept import Concept
 from jumpedia.domain.enums.edit_mode import AliasEditMode, CollectionEditMode
 from jumpedia.domain.errors.business import StringAndFileSpecified
-from jumpedia.domain.sentinels.default import DEFAULT
+from jumpedia.domain.sentinels.default import CTX_DEFAULT
 from jumpedia.domain.typing.collection_entry import AbstractCollectionT
 from jumpedia.domain.value_objects.attribute import (
     AttributeFieldConfig,
@@ -56,7 +56,7 @@ class AttributeDiscordInterface(
     ) -> None:
         info = ctx.services.attribute_query.get_info(
             AttributeSynStr(attribute_name_or_alias),
-            DEFAULT if list_name is None else ListNameStr(list_name),
+            CTX_DEFAULT if list_name is None else ListNameStr(list_name),
         )
 
         data: dict[str, tuple[str, ...]] = {
@@ -252,7 +252,7 @@ class AttributesDiscordInterface(
         self, ctx: ctx.CommandContext, list_name: str | None = None
     ) -> None:
         summaries = ctx.services.attribute_query.get_summaries(
-            DEFAULT if list_name is None else ListNameStr(list_name)
+            CTX_DEFAULT if list_name is None else ListNameStr(list_name)
         )
 
         data: dict[str, tuple[tuple[str, ...], ...]] = {

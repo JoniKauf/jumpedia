@@ -52,7 +52,3 @@ class UndefinedTypeForKind(InternalError):
 @dataclass()
 class InitialSlotCountMustBeZero(InternalError):
     pass
-
-@dataclass()
-class ListMustBeSpecified(InternalError):
-    pass

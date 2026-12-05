@@ -3,7 +3,7 @@ import typing as t
 from dataclasses import dataclass
 from string import Template
 
-from jumpedia.domain.sentinels.default import DEFAULT
+from jumpedia.domain.sentinels.default import CTX_DEFAULT
 from jumpedia.domain.typing.attribute import SlotTypeT
 from jumpedia.interfaces.shared.message.formattable import (
     FormattableForms,
@@ -64,7 +64,7 @@ class FormatArgsEmpty:
 
 @dataclass(frozen=True, slots=True)
 class FormatArgsTypeName:
-    capitalize: bool | DEFAULT
+    capitalize: bool | CTX_DEFAULT
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -100,7 +100,7 @@ class F:
         cls,
         formattable: FormattableT,
         *,
-        capitalize: bool | DEFAULT = DEFAULT,
+        capitalize: bool | CTX_DEFAULT = CTX_DEFAULT,
         plural: bool = False,
         possessive: bool = False,
     ) -> t.Self:

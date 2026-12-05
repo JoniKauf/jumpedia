@@ -11,7 +11,12 @@ lazy from jumpedia.domain.entities.task import TaskEntity
 from jumpedia.domain.enums.attribute import AttributeSlotType
 from jumpedia.domain.enums.concept import Concept
 
-lazy from jumpedia.domain.enums.rank import AnyRankT, CommunityRank, MetaRank, ServerRank
+lazy from jumpedia.domain.enums.rank import (
+    AnyRankT,
+    CommunityRank,
+    MetaRank,
+    ServerRank,
+)
 lazy from jumpedia.domain.typing.collection_entry import (
     AbstractCollectionT,
     FrozenCollectionT,
@@ -72,6 +77,7 @@ type AnyBusinessErrorT = (
     | MemberAlreadyHasApiKey
     | MemberDoesNotHaveApiKey
     | InvalidApiKey
+    | ListMustBeSpecified
 )
 
 
@@ -116,6 +122,7 @@ class ServerAlreadyLinked(BusinessError):
 @dataclass()
 class NoDefaultSelectedList(BusinessError):
     community: CommunityEntity
+
 
 # --- Permission --- #
 @dataclass()
@@ -380,8 +387,14 @@ class MemberAlreadyHasApiKey(BusinessError):
 class MemberDoesNotHaveApiKey(BusinessError):
     member: MemberEntity
 
+
 @dataclass()
 class InvalidApiKey(BusinessError):
     # API key should NOT be shown!
     # We only need the information that it is wrong, not what it looks like.
+    pass
+
+
+@dataclass()
+class ListMustBeSpecified(BusinessError):
     pass

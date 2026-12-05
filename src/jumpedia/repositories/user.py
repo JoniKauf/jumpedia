@@ -32,7 +32,7 @@ class UserRepository(BaseRepository):
             raise NotFoundById(UserEntity, user_id)
 
         return obj
-    
+
     def create(self, user: UserInsert) -> UserEntity:
         obj = UserModel(
             user_id=user.id,

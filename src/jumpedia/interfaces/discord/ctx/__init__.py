@@ -20,6 +20,7 @@ from jumpedia.domain.errors.business import (
     NotInServer,
 )
 from jumpedia.domain.errors.internal import InternalError
+from jumpedia.domain.sentinels.default import CTX_DEFAULT
 from jumpedia.domain.typing.common import ID
 from jumpedia.domain.typing.server import ServerID
 from jumpedia.domain.typing.user import UserID
@@ -102,7 +103,7 @@ from jumpedia.services.task import (
     TaskQueryService,
     TaskService,
 )
-from jumpedia.services.user import UserAccessService, UserExistenceService, UserService
+from jumpedia.services.user import UserExistenceService, UserService
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,7 +124,10 @@ def _get_server_rank(member: discord.Member) -> ServerRank:
 
     return ServerRank.USER
 
-def _get_priority_list(ctx: DiscordInteractionContext, list_repository: ListRepository) -> ListEntity | None:
+
+def _get_priority_list(
+    ctx: DiscordInteractionContext, list_repository: ListRepository
+) -> ListEntity | None:
     member = ctx.member()
 
     if member.selected_list_id is not None:
@@ -133,11 +137,12 @@ def _get_priority_list(ctx: DiscordInteractionContext, list_repository: ListRepo
 
     if community.default_selected_list_id is not None:
         return list_repository.get_by_id_or_raise(community.default_selected_list_id)
-    
+
     raise NoDefaultSelectedList(community)
 
+
 def _create_discord_interfaces_services_object(
-    session: Session, member: discord.Member
+    session: Session, server_member: discord.Member
 ) -> DiscordInterfacesServices:
     api_key_repository = ApiKeyRepository(session)
     attribute_repository = AttributeRepository(session)
@@ -151,37 +156,36 @@ def _create_discord_interfaces_services_object(
     task_repository = TaskRepository(session)
     user_repository = UserRepository(session)
     server_repository = ServerRepository(session)
-    
+
     user_existence_service = UserExistenceService(user_repository)
 
     ctx = DiscordInteractionContext(
         user_existence_service.get_or_create(
-            UserData(UserID(ID(member.id)), UserNameStr(member.name))
+            UserData(UserID(ID(server_member.id)), UserNameStr(server_member.name))
         ),
-        ServerID(ID(member.guild.id)),
-        _get_server_rank(member),
+        ServerID(ID(server_member.guild.id)),
+        _get_server_rank(server_member),
         lambda ctx: community_repository.get_by_server_id(ctx._server_id),
-        lambda ctx: member_repository.get_by_user_and_community_id(ctx._user, ctx.community().community_id),
-        lambda ctx: _get_priority_list(ctx, list_repository)
+        lambda ctx: member_repository.get_by_user_id_and_community_id(
+            ctx.user().user_id, ctx.community().community_id
+        ),
+        lambda ctx: _get_priority_list(ctx, list_repository),
     )
-    user_access_service = UserAccessService(ctx, user_existence_service)
 
-    community_access_service = CommunityAccessService(ctx, community_repository, member_repository)
+    community_access_service = CommunityAccessService(
+        ctx, community_repository, member_repository
+    )
 
     member_existence_service = MemberExistenceService(
-        member_repository, user_existence_service
+        member_repository
     )
     permission_service = PermissionService(ctx)
     member_access_service = MemberAccessService(
         ctx,
-        member_repository,
-        community_access_service,
         member_existence_service,
         permission_service,
-        user_access_service,
-        user_existence_service,
     )
-    list_access_service = ListAccessService(list_repository, member_access_service)
+    list_access_service: ListAccessService[CTX_DEFAULT] = ListAccessService(ctx, list_repository, community_access_service)
     attribute_access_service = AttributeAccessService(
         attribute_repository, list_access_service
     )
@@ -197,7 +201,7 @@ def _create_discord_interfaces_services_object(
         task_repository, edit_mode_service, list_access_service, strs_service
     )
     member_task_access_service = MemberTaskAccessService(
-        member_task_repository, member_access_service, task_access_service
+        ctx, member_task_repository, member_existence_service
     )
     field_mapping_service = FieldMappingService(
         attribute_repository,

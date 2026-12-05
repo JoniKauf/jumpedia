@@ -36,7 +36,7 @@ class UserDiscordInterface(
 
         del rank
 
-        edited = ctx.services.user.edit_meta_rank(user_ref.user_ref(user), new_rank)
+        edited = ctx.services.user.edit_meta_rank(user_ref.user_data(user), new_rank)
 
         await messages.success(
             ctx.interaction,
@@ -65,7 +65,7 @@ class UserDiscordInterface(
         del rank
 
         edited = ctx.services.member.edit_community_rank(
-            user_ref.user_ref(user), new_rank
+            user_ref.user_data(user), new_rank
         )
 
         await messages.success(
@@ -82,7 +82,7 @@ class UserDiscordInterface(
         self, ctx: ctx.CommandContext, user: discord.User | None = None
     ) -> None:
         info = ctx.services.member_query.get_user_and_member_info(
-            user_ref.user_ref(user),
+            user_ref.user_data(user),
         )
 
         # We unpack dicts instead of just adding items conditionally because
@@ -145,7 +145,7 @@ class UserDiscordInterface(
     ) -> None:
         edited = ctx.services.member.edit_selected_list(
             None if list_name is None else ListNameStr(list_name),
-            user_ref.user_ref(user),
+            user_ref.user_data(user),
         )
 
         await messages.success(

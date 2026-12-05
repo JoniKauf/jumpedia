@@ -19,7 +19,7 @@ from jumpedia.domain.errors.business import (
     SlotCountConfigNotFulfilled,
 )
 from jumpedia.domain.errors.internal import KindedAttributeMissing
-from jumpedia.domain.sentinels.default import DEFAULT
+from jumpedia.domain.sentinels.default import CTX_DEFAULT
 from jumpedia.domain.typing.attribute import (
     AnyAttributeTypeT,
     AttributeID,
@@ -58,6 +58,8 @@ from jumpedia.repositories.member import MemberRepository
 from jumpedia.repositories.member_field_slot import MemberFieldSlotRepository
 from jumpedia.repositories.member_task import MemberTaskRepository
 from jumpedia.repositories.task import TaskRepository
+from jumpedia.services.contexts import AnyInteractionContextT
+from jumpedia.services.dtos.member import MemberData
 from jumpedia.services.dtos.member_task import MemberTaskInfo
 from jumpedia.services.dtos.task import TaskInfo
 from jumpedia.services.dtos.user import BasicUserData
@@ -67,7 +69,7 @@ from jumpedia.services.internal.edit_mode import (
 )
 from jumpedia.services.internal.slot_type import SlotTypeService
 from jumpedia.services.list import ListAccessService
-from jumpedia.services.member import MemberAccessService
+from jumpedia.services.member import MemberAccessService, MemberExistenceService
 from jumpedia.services.member_task import MemberTaskAccessService
 from jumpedia.services.task import TaskAccessService
 
@@ -879,7 +881,9 @@ class FieldMappingTransformationService:
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class FieldMappingService:
+class FieldMappingService[ListDefaultT: (CTX_DEFAULT | t.Never) = t.Never]:
+    _ctx: AnyInteractionContextT
+
     _attribute_repository: AttributeRepository
     _collection_entry_repository: CollectionEntryRepository
     _field_slot_repository: FieldSlotRepository
@@ -888,19 +892,19 @@ class FieldMappingService:
     _member_task_repository: MemberTaskRepository
     _task_repository: TaskRepository
 
-    _list_access_service: ListAccessService
+    _list_access_service: ListAccessService[ListDefaultT]
     _field_mapping_extraction_service: FieldMappingExtractionService
     _field_mapping_transformation_service: FieldMappingTransformationService
-    _member_access_service: MemberAccessService
+    _member_existence_service: MemberExistenceService
     _member_task_access_service: MemberTaskAccessService
     _slot_type_service: SlotTypeService
-    _task_access_service: TaskAccessService
+    _task_access_service: TaskAccessService[ListDefaultT]
 
     @t.overload
     def get_info(
         self,
         syn: FieldSlotStr,
-        list_name: ListNameStr | DEFAULT,
+        list_name: ListNameStr | ListDefaultT,
     ) -> TaskInfo:
         pass
 
@@ -908,19 +912,19 @@ class FieldMappingService:
     def get_info(
         self,
         syn: FieldSlotStr,
-        list_name: ListNameStr | DEFAULT,
-        target_user: BasicUserData | DEFAULT,
+        list_name: ListNameStr | ListDefaultT,
+        target_user: BasicUserData | CTX_DEFAULT,
     ) -> MemberTaskInfo:
         pass
 
     def get_info(
         self,
         syn: FieldSlotStr,
-        list_name: ListNameStr | DEFAULT,
-        target_user: BasicUserData | DEFAULT | None = None,
+        list_name: ListNameStr | ListDefaultT,
+        target_user: BasicUserData | CTX_DEFAULT | None = None,
     ) -> TaskInfo | MemberTaskInfo:
-        community, _, lst, task = self._task_access_service.get_convenient(
-            DEFAULT, list_name, syn, False
+        community, lst, task = self._task_access_service.get_convenient(
+            CTX_DEFAULT, list_name, syn, False
         )
 
         ATTRIBUTE_TYPES: t.AbstractSet[AttributeType]
@@ -1026,7 +1030,7 @@ class FieldMappingService:
         filter: FilterT | None,
         sort: t.Sequence[tuple[AttributeSynStr, bool]],
         yield_: t.Sequence[AttributeSynStr],
-        list_name: ListNameStr | DEFAULT,
+        list_name: ListNameStr | CTX_DEFAULT,
     ) -> frozendict[
         AttributeEntity[TaskAttributeTypeT],
         tuple[tuple[SlotTypeT, ...], ...],
@@ -1039,8 +1043,8 @@ class FieldMappingService:
         filter: FilterT | None,
         sort: t.Sequence[tuple[AttributeSynStr, bool]],
         yield_: t.Sequence[AttributeSynStr],
-        list_name: ListNameStr | DEFAULT,
-        target_user: BasicUserData | DEFAULT,
+        list_name: ListNameStr | CTX_DEFAULT,
+        target_user: BasicUserData | CTX_DEFAULT,
         missing: t.Literal[False],
     ) -> frozendict[
         AttributeEntity[AnyAttributeTypeT],
@@ -1054,8 +1058,8 @@ class FieldMappingService:
         filter: FilterT | None,
         sort: t.Sequence[tuple[AttributeSynStr, bool]],
         yield_: t.Sequence[AttributeSynStr],
-        list_name: ListNameStr | DEFAULT,
-        target_user: BasicUserData | DEFAULT,
+        list_name: ListNameStr | CTX_DEFAULT,
+        target_user: BasicUserData | CTX_DEFAULT,
         missing: t.Literal[True],
     ) -> frozendict[
         AttributeEntity[TaskAttributeTypeT],
@@ -1070,8 +1074,8 @@ class FieldMappingService:
         filter: FilterT | None,
         sort: t.Sequence[tuple[AttributeSynStr, bool]],
         yield_: t.Sequence[AttributeSynStr],
-        list_name: ListNameStr | DEFAULT,
-        target_user: BasicUserData | DEFAULT | None = None,
+        list_name: ListNameStr | CTX_DEFAULT,
+        target_user: BasicUserData | CTX_DEFAULT | None = None,
         missing: bool = False,
     ) -> (
         frozendict[
@@ -1084,7 +1088,9 @@ class FieldMappingService:
         ]
     ):
         logger.info(self.get_summaries.__qualname__)
-        community, _, lst = self._list_access_service.get_convenient(DEFAULT, list_name)
+        community, lst = self._list_access_service.get_convenient(
+            CTX_DEFAULT, list_name
+        )
 
         ATTRIBUTE_TYPES: t.AbstractSet[AttributeType]
         ATTRIBUTE_KINDS: t.AbstractSet[AttributeKind]
@@ -1101,8 +1107,12 @@ class FieldMappingService:
             ATTRIBUTE_KINDS = AttributeKind.ALL
 
         if target_user is not None:
-            target_member = self._member_access_service.get_or_create_with_user_ref(
-                target_user, community.community_id
+            if target_user is CTX_DEFAULT:
+                user = self._ctx.user()
+                target_user = BasicUserData(user.user_id, user.name)
+                
+            target_member = self._member_existence_service.get_or_create(
+                MemberData(target_user, community.community_id)
             )
 
         del target_user
